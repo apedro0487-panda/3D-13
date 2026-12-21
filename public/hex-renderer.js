@@ -7,6 +7,8 @@ const MODELS='/assets/models/';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const TAU=Math.PI*2;
 const VERTEX_FLOATS=13;
+const TROOP_MODEL_SCALE=0.68;
+const GENERAL_SIZE_MULTIPLIER=1.5;
 function stableNoise(x,y,salt=0){const value=Math.sin((x+1)*127.1+(y+1)*311.7+salt*74.7)*43758.5453;return value-Math.floor(value);}
 function getTileElevation(tile){return Number.isFinite(tile?.elevation)?tile.elevation:(TERRAIN[tile?.terrain]?.height??0);}
 function terrainVertexKey(x,z){return Math.round(x*1000)+':'+Math.round(z*1000);}
@@ -35,7 +37,7 @@ async function loadGlb(url){
 
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 function createProgram(gl){
-  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform mediump float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=aWater;vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=aPosition;vWater=aWater;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
+  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform mediump float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=step(0.5,aWater)*(1.0-step(1.5,aWater));float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));float troop=step(1.5,aWater);vec3 p=aPosition;float breeze=sin(uTime*1.35+aPosition.x*0.68+aPosition.z*0.51)+0.4*sin(uTime*0.83+aPosition.z*1.2);p.x+=foliage*0.026*breeze;p.z+=foliage*0.016*cos(uTime*1.1+aPosition.x*0.57)*sin(uTime*0.7);p.y+=troop*0.008*sin(uTime*2.2+aPosition.x*0.8+aPosition.z*0.6);p.y+=wet*0.008*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=p;vWater=wet;vFog=clamp((clip.z/clip.w+0.2)*0.36,0.0,0.42);}`;
   const fs=`precision mediump float;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -130,8 +132,11 @@ void main(){
   float fresnel=0.04+0.96*pow(1.0-VdotH,5.0);
   float specular=distribution*geometryV*geometryL*fresnel/max(4.0*NdotV*max(NdotL,0.001),0.001);
   vec3 diffuse=albedo*(1.0-metallic)/PI;
-  vec3 ambient=albedo*(0.20+0.27*ao);
-  vec3 color=ambient+(diffuse+vec3(specular))*NdotL*1.65;
+  vec3 skyFill=mix(vec3(0.16,0.22,0.27),vec3(0.34,0.29,0.21),clamp(N.y,0.0,1.0));
+  vec3 ambient=albedo*(0.25+0.24*ao)+skyFill*(0.10+0.13*max(N.y,0.0));
+  vec3 warmSun=vec3(1.0,0.93,0.80);
+  float wrappedLight=max(NdotL*0.84+0.16,0.0);
+  vec3 color=ambient+(diffuse*warmSun+vec3(specular))*wrappedLight*1.48;
   color=mix(color,uFogColor,vFog);
   gl_FragColor=vec4(color,1.0);
 }`;
@@ -172,7 +177,7 @@ const factionTint={0:[1.0,0.82,0.74],1:[0.73,0.84,1.0]};
 
 export class HexBattlefield {
   constructor(host,{onSelect=()=>{},onToast=()=>{}}={}){
-    this.host=host;this.onSelect=onSelect;this.onToast=onToast;this.radius=1.36;this.state=null;this.selection=null;this.reachable=[];this.targets=[];this.geometryCache={};this.models={};this.drag=null;this.zoom=1;this.pan={x:0,z:0};this.specialPulse=null;this.movePulse=null;this.geometrySignature='';this.canvasDpr=1;
+    this.host=host;this.onSelect=onSelect;this.onToast=onToast;this.radius=1.36;this.state=null;this.selection=null;this.reachable=[];this.targets=[];this.geometryCache={};this.models={};this.modelHeightCache=new WeakMap();this.currentSurfaceTag=0;this.hasWind=false;this.hasAnimatedUnits=false;this.drag=null;this.zoom=1;this.pan={x:0,z:0};this.specialPulse=null;this.movePulse=null;this.geometrySignature='';this.canvasDpr=1;
     this.glCanvas=document.createElement('canvas');this.glCanvas.className='hex-webgl';
     this.overlay=document.createElement('canvas');this.overlay.className='hex-overlay';
     host.replaceChildren(this.glCanvas,this.overlay);
@@ -219,7 +224,7 @@ export class HexBattlefield {
   addTriangle(out,a,b,c,color,water=false,biome=[-1,-1,-1]){
     const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ac=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     let n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],l=Math.hypot(...n)||1;n=n.map(v=>v/l);
-    for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],biome[0],biome[1],biome[2],water?1:0);
+    const surfaceTag=water===null?(this.currentSurfaceTag??0):(typeof water==='number'?water:water?1:0);for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],biome[0],biome[1],biome[2],surfaceTag);
   }
   terrainVertexAttributes(x,z){
     const key=terrainVertexKey(x,z),cached=this.surfaceVertexCache.get(key);if(cached)return cached;
@@ -234,18 +239,46 @@ export class HexBattlefield {
   addTerrainTriangle(out,a,b,c){
     for(const p of [a,b,c]){const v=this.terrainVertexAttributes(p[0],p[2]);out.push(v.x,v.y,v.z,v.color[0],v.color[1],v.color[2],v.normal[0],v.normal[1],v.normal[2],v.biome[0],v.biome[1],v.biome[2],0);}
   }
-  addQuad(out,a,b,c,d,color,water=false,biome=[-1,-1,-1]){this.addTriangle(out,a,b,c,color,water,biome);this.addTriangle(out,a,c,d,color,water,biome);}
+  addQuad(out,a,b,c,d,color,water=null,biome=[-1,-1,-1]){this.addTriangle(out,a,b,c,color,water,biome);this.addTriangle(out,a,c,d,color,water,biome);}
   addBox(out,cx,cy,cz,sx,sy,sz,color,yaw=0){
     const pts=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]].map(([x,y,z])=>{x*=sx;y*=sy;z*=sz;return[cx+x*Math.cos(yaw)-z*Math.sin(yaw),cy+y,cz+x*Math.sin(yaw)+z*Math.cos(yaw)];});
     const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];for(const f of faces)this.addQuad(out,pts[f[0]],pts[f[1]],pts[f[2]],pts[f[3]],color);
   }
-  addCone(out,cx,cy,cz,r,h,color,sides=7){const top=[cx,cy+h,cz];for(let i=0;i<sides;i++){const a=i/sides*TAU,b=(i+1)/sides*TAU,p1=[cx+Math.cos(a)*r,cy,cz+Math.sin(a)*r],p2=[cx+Math.cos(b)*r,cy,cz+Math.sin(b)*r];this.addTriangle(out,p1,p2,top,color);this.addTriangle(out,[cx,cy,cz],p2,p1,color.map(v=>v*.72));}}
+  addCone(out,cx,cy,cz,r,h,color,sides=7,surfaceTag=null){const top=[cx,cy+h,cz];for(let i=0;i<sides;i++){const a=i/sides*TAU,b=(i+1)/sides*TAU,p1=[cx+Math.cos(a)*r,cy,cz+Math.sin(a)*r],p2=[cx+Math.cos(b)*r,cy,cz+Math.sin(b)*r];this.addTriangle(out,p1,p2,top,color,surfaceTag);this.addTriangle(out,[cx,cy,cz],p2,p1,color.map(v=>v*.72),surfaceTag);}}
   addCylinder(out,cx,cy,cz,r,h,color,sides=7,axis='y'){for(let i=0;i<sides;i++){const a=i/sides*TAU,b=(i+1)/sides*TAU;let p1,p2,p3,p4;if(axis==='y'){p1=[cx+Math.cos(a)*r,cy,cz+Math.sin(a)*r];p2=[cx+Math.cos(b)*r,cy,cz+Math.sin(b)*r];p3=[p2[0],cy+h,p2[2]];p4=[p1[0],cy+h,p1[2]];}else{p1=[cx,cy+Math.cos(a)*r,cz+Math.sin(a)*r];p2=[cx,cy+Math.cos(b)*r,cz+Math.sin(b)*r];p3=[cx+h,cy+Math.cos(b)*r,cz+Math.sin(b)*r];p4=[cx+h,cy+Math.cos(a)*r,cz+Math.sin(a)*r];}this.addQuad(out,p1,p2,p3,p4,color);}}
   addRock(out,cx,cy,cz,rx,rz,height,color,seed=0){
     const base=[],middle=[],sides=6;
     for(let i=0;i<sides;i++){const a=i/sides*TAU,radial=0.82+stableNoise(i,seed,1)*0.30,midRadial=0.38+stableNoise(i,seed,2)*0.20;base.push([cx+Math.cos(a)*rx*radial,cy,cz+Math.sin(a)*rz*radial]);middle.push([cx+Math.cos(a+0.12)*rx*midRadial+(stableNoise(i,seed,3)-0.5)*rx*0.18,cy+height*0.58,cz+Math.sin(a+0.12)*rz*midRadial]);}
     const peak=[cx+(stableNoise(seed,2,4)-0.5)*rx*0.48,cy+height,cz+(stableNoise(seed,3,5)-0.5)*rz*0.48];
     for(let i=0;i<sides;i++){const j=(i+1)%sides,shade=0.82+stableNoise(i,seed,6)*0.30,face=color.map(v=>clamp(v*shade,0,1)),side=color.map(v=>clamp(v*(0.68+stableNoise(i,seed,7)*0.18),0,1));this.addTriangle(out,base[i],base[j],middle[j],side);this.addTriangle(out,base[i],middle[j],middle[i],face);this.addTriangle(out,middle[i],middle[j],peak,color.map(v=>clamp(v*(0.88+stableNoise(i,seed,8)*0.24),0,1)));}
+  }
+  addEllipsoid(out,cx,cy,cz,rx,ry,rz,color,seed=0,segments=7,surfaceTag=-1){
+    const levels=[-0.42,0.22,0.70],rings=levels.map((level,ring)=>Array.from({length:segments},(_,i)=>{
+      const angle=i/segments*TAU,shape=0.94+stableNoise(i,seed,ring+21)*0.12;
+      const radius=Math.sqrt(1-level*level)*shape;
+      return[cx+Math.cos(angle)*rx*radius,cy+level*ry,cz+Math.sin(angle)*rz*radius];
+    }));
+    const bottom=[cx,cy-ry,cz],top=[cx+(stableNoise(seed,2,23)-0.5)*rx*0.12,cy+ry,cz+(stableNoise(seed,3,24)-0.5)*rz*0.12];
+    for(let i=0;i<segments;i++){
+      const j=(i+1)%segments,shade=0.72+stableNoise(i,seed,25)*0.24;
+      this.addTriangle(out,bottom,rings[0][j],rings[0][i],color.map(v=>clamp(v*shade,0,1)),surfaceTag);
+      for(let ring=0;ring<rings.length-1;ring++){
+        const a=rings[ring][i],b=rings[ring][j],c=rings[ring+1][j],d=rings[ring+1][i];
+        const facet=0.86+stableNoise(i,seed,ring+26)*0.22;
+        const tint=color.map(v=>clamp(v*facet,0,1));
+        this.addTriangle(out,a,b,c,tint,surfaceTag);this.addTriangle(out,a,c,d,tint,surfaceTag);
+      }
+      this.addTriangle(out,rings[rings.length-1][i],rings[rings.length-1][j],top,color.map(v=>clamp(v*1.12,0,1)),surfaceTag);
+    }
+  }
+  addGrassTuft(out,cx,cy,cz,scale=1,seed=0){
+    const greens=[[0.34,0.42,0.20],[0.42,0.45,0.22],[0.25,0.37,0.19]];
+    for(let blade=0;blade<3;blade++){
+      const angle=blade/3*TAU+stableNoise(seed,blade,31)*0.55;
+      const x=cx+Math.cos(angle)*0.035*scale,z=cz+Math.sin(angle)*0.035*scale;
+      const lean=0.035*scale*(stableNoise(seed,blade,32)-0.5);
+      this.addCone(out,x+lean,cy,z-lean,0.025*scale,0.13*scale+stableNoise(seed,blade,33)*0.07*scale,greens[blade],[4][0],-1);
+    }
   }
   addContinuousTerrainMesh(out){
     const {width,height}=this.state.map,minX=-this.radius,maxX=this.radius*1.5*(width-1)+this.radius,minZ=-this.radius;
@@ -268,25 +301,53 @@ export class HexBattlefield {
   addHex(out,tile,variation=0,cornerHeights=null){
     const {x,y,terrain}=tile,c=this.hexCenter(x,y),h=this.surfaceCenterHeightMap.get(y*this.state.map.width+x)??getTileElevation(tile);
     if(terrain==='forest'){
-      const count=3+Math.floor(stableNoise(x,y,11)*2);
+      const count=5+Math.floor(stableNoise(x,y,11)*3);
       for(let i=0;i<count;i++){
-        const angle=stableNoise(x,y,20+i)*TAU,dist=.16+stableNoise(x,y,40+i)*.37,ox=Math.cos(angle)*dist,oz=Math.sin(angle)*dist,treeH=.78+stableNoise(x,y,60+i)*.46,style=Math.floor(stableNoise(x,y,80+i)*3),trunk=.36+treeH*.10;
-        this.addCylinder(out,c.x+ox,h,c.z+oz,.055,treeH*.48,[.28,.17,.10],5);
-        if(style===0){this.addCone(out,c.x+ox,h+trunk*.48,c.z+oz,.31,treeH*.58,[.13,.27,.16],7);this.addCone(out,c.x+ox,h+trunk*.48+treeH*.30,c.z+oz,.22,treeH*.48,[.18,.34,.19],7);}
-        else if(style===1){this.addCone(out,c.x+ox,h+trunk*.55,c.z+oz,.25,treeH*.78,[.16,.31,.17],7);this.addCone(out,c.x+ox,h+trunk*.55+treeH*.36,c.z+oz,.17,treeH*.43,[.20,.38,.21],7);}
-        else{this.addCone(out,c.x+ox,h+trunk*.45,c.z+oz,.34,treeH*.50,[.17,.32,.18],8);this.addCone(out,c.x+ox,h+trunk*.45+treeH*.24,c.z+oz,.25,treeH*.40,[.21,.39,.22],8);}
+        const angle=stableNoise(x,y,20+i)*TAU,dist=.16+stableNoise(x,y,40+i)*.43;
+        const ox=Math.cos(angle)*dist,oz=Math.sin(angle)*dist;
+        const treeH=.92+stableNoise(x,y,60+i)*.58,style=Math.floor(stableNoise(x,y,80+i)*3);
+        const trunkH=treeH*(style===1?.49:.43),trunkX=c.x+ox,trunkZ=c.z+oz;
+        this.addCylinder(out,trunkX,h,trunkZ,.045+treeH*.010,trunkH,[.29,.19,.11],5);
+        this.addBox(out,trunkX-.035,h+trunkH*.63,trunkZ,.075,.36*treeH,.075,[.32,.20,.11],-.28+stableNoise(x,y,100+i)*.56);
+        if(style===0){
+          this.addEllipsoid(out,trunkX,h+treeH*.74,trunkZ,.28,.22,.26,[.16,.31,.16],x*37+y*19+i,7,-1);
+          if(stableNoise(x,y,110+i)>.42)this.addEllipsoid(out,trunkX+.12,h+treeH*.82,trunkZ-.07,.18,.15,.18,[.20,.36,.18],x*23+y*31+i,6,-1);
+        }else if(style===1){
+          for(let tier=0;tier<3;tier++){
+            const t=tier/3;
+            this.addCone(out,trunkX,h+treeH*(.40+t*.19),trunkZ,.25-t*.055,treeH*.39,[.13+t*.025,.29+t*.035,.18+t*.025],7,-1);
+          }
+        }else{
+          this.addEllipsoid(out,trunkX,h+treeH*.70,trunkZ,.23,.27,.22,[.15,.30,.17],x*17+y*43+i,6,-1);
+          this.addCone(out,trunkX,h+treeH*.72,trunkZ,.23,treeH*.47,[.16,.32,.18],7,-1);
+        }
       }
-      for(let i=0;i<2;i++){const ox=i?-.62:.62,oz=i?.18:-.20;this.addCone(out,c.x+ox,h,c.z+oz,.12,.17,[.31,.39,.20],5);}
+      for(let i=0;i<3;i++){
+        const ox=(i-1)*.43,oz=.48+stableNoise(x,y,130+i)*.15;
+        this.addEllipsoid(out,c.x+ox,h+.12,c.z+oz,.15,.10,.13,[.22,.34,.17],x*11+y*7+i,6,-1);
+      }
     }
     if(terrain==='mountain'){
-      this.addRock(out,c.x-.34,h,c.z-.10,.48,.49,1.05+stableNoise(x,y,1)*.34,[.43,.45,.44],x*17+y*31+1);
-      this.addRock(out,c.x+.32,h,c.z+.23,.37,.38,.78+stableNoise(x,y,2)*.34,[.48,.49,.47],x*19+y*29+2);
-      this.addRock(out,c.x+.04,h,c.z-.43,.27,.28,.62+stableNoise(x,y,3)*.22,[.54,.54,.51],x*23+y*13+3);
-      this.addRock(out,c.x-.04,h+.42,c.z-.17,.17,.20,.34,[.67,.66,.60],x*7+y*11+4);
+      this.addRock(out,c.x-.34,h,c.z-.10,.50,.53,1.18+stableNoise(x,y,1)*.48,[.43,.46,.45],x*17+y*31+1);
+      this.addRock(out,c.x+.34,h,c.z+.23,.40,.42,.90+stableNoise(x,y,2)*.40,[.48,.50,.48],x*19+y*29+2);
+      this.addRock(out,c.x+.04,h,c.z-.48,.29,.30,.72+stableNoise(x,y,3)*.30,[.56,.56,.52],x*23+y*13+3);
+      this.addRock(out,c.x-.04,h+.47,c.z-.17,.17,.20,.40,[.72,.70,.62],x*7+y*11+4);
+      for(let i=0;i<5;i++){
+        const angle=stableNoise(x,y,150+i)*TAU,dist=.64+stableNoise(x,y,160+i)*.20;
+        this.addRock(out,c.x+Math.cos(angle)*dist,h+.01,c.z+Math.sin(angle)*dist,.075,.09,.10+stableNoise(x,y,170+i)*.08,[.42,.44,.42],x*31+y*23+i+20);
+      }
     }else if(terrain==='hill'){
-      this.addRock(out,c.x-.13,h,c.z+.02,.64,.48,.32+stableNoise(x,y,4)*.12,[.47,.45,.30],x*13+y*7+5);
-      this.addRock(out,c.x+.40,h,c.z-.24,.34,.31,.20+stableNoise(x,y,5)*.10,[.49,.46,.31],x*11+y*17+6);
-      for(let i=0;i<3;i++){const ox=(i-1)*.35,oz=.40+stableNoise(x,y,90+i)*.12;this.addCone(out,c.x+ox,h,c.z+oz,.08,.14,[.36,.40,.20],5);}
+      this.addRock(out,c.x-.20,h,c.z+.08,.62,.49,.38+stableNoise(x,y,4)*.20,[.48,.46,.31],x*13+y*7+5);
+      this.addRock(out,c.x+.42,h,c.z-.27,.34,.32,.24+stableNoise(x,y,5)*.13,[.51,.48,.32],x*11+y*17+6);
+      this.addEllipsoid(out,c.x-.52,h+.12,c.z-.28,.20,.12,.17,[.31,.39,.19],x*17+y*9,6,-1);
+      for(let i=0;i<3;i++){const ox=(i-1)*.35,oz=.42+stableNoise(x,y,90+i)*.12;this.addGrassTuft(out,c.x+ox,h+.015,c.z+oz,.85,x*7+y*13+i);}
+    }
+    if(terrain==='plain'&&stableNoise(x,y,121)>.24){
+      const tufts=1+Math.floor(stableNoise(x,y,122)*2);
+      for(let i=0;i<tufts;i++){
+        const ox=(stableNoise(x,y,123+i)-.5)*1.48,oz=(stableNoise(x,y,130+i)-.5)*1.30;
+        this.addGrassTuft(out,c.x+ox,h+.014,c.z+oz,.72+stableNoise(x,y,140+i)*.45,x*19+y*13+i);
+      }
     }
     if(terrain==='coast'){
       const width=this.state.map.width,height=this.state.map.height;
@@ -295,11 +356,12 @@ export class HexBattlefield {
       const outX=shore.dx,outZ=shore.dz,tangentX=-outZ,tangentZ=outX;
       const point=(along,outward,lift)=>[c.x+tangentX*along+outX*outward,h+lift,c.z+tangentZ*along+outZ*outward];
       this.addQuad(out,point(-.48,.50,.028),point(.48,.50,.028),point(.40,.78,.030),point(-.40,.78,.030),[.18,.39,.49],true);
-      this.addQuad(out,point(-.48,.45,.036),point(.48,.45,.036),point(.48,.51,.036),point(-.48,.51,.036),[.72,.75,.63],true);
+      this.addQuad(out,point(-.48,.43,.042),point(.48,.43,.042),point(.48,.52,.044),point(-.48,.52,.044),[.72,.79,.72],true);
+      this.addQuad(out,point(-.36,.52,.046),point(.36,.52,.046),point(.32,.57,.046),point(-.32,.57,.046),[.48,.68,.67],true);
       this.addQuad(out,point(-.56,.12,.022),point(.56,.12,.022),point(.48,.36,.022),point(-.48,.36,.022),[.70,.61,.42]);
-      for(let i=0;i<2;i++){
-        const along=i?-.62:.62,outward=.18+i*.12;
-        this.addRock(out,c.x+tangentX*along+outX*outward,h,c.z+tangentZ*along+outZ*outward,.10,.12,.08,[.43,.44,.40],x*9+y*7+i);
+      for(let i=0;i<4;i++){
+        const along=(i-1.5)*.30,outward=.16+stableNoise(x,y,180+i)*.22,size=.065+stableNoise(x,y,190+i)*.045;
+        this.addRock(out,c.x+tangentX*along+outX*outward,h,c.z+tangentZ*along+outZ*outward,size,size*1.12,.06+size*.45,[.46,.45,.39],x*9+y*7+i);
       }
     }
     if(terrain==='desert'){
@@ -329,6 +391,16 @@ export class HexBattlefield {
       this.addBox(out,c.x+.02,h+.30,c.z-.12,.13,.12,.30,[.65,.60,.50],.22);
     }
   }
+  templateHeight(template){
+    if(!template||!Array.isArray(template))return 1;
+    const cached=this.modelHeightCache.get(template);if(cached)return cached;
+    let minY=Infinity,maxY=-Infinity;
+    for(const mesh of template)for(const vertex of mesh){
+      const y=vertex?.p?.[1];if(Number.isFinite(y)){minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+    }
+    const height=Number.isFinite(minY)&&Number.isFinite(maxY)?Math.max(0.001,maxY-minY):1;
+    this.modelHeightCache.set(template,height);return height;
+  }
   addTemplate(out,template,cx,cy,cz,scale=1,yaw=0,tint=[1,1,1],profile=null){
     if(!template)return;
     const cos=Math.cos(yaw),sin=Math.sin(yaw),variant=profile?.modelVariation?.height||1;
@@ -357,20 +429,21 @@ export class HexBattlefield {
       const crew=this.models[unit.owner===0?'Roman_Legionary.glb':'Greek_Hoplite.glb'];if(crew)this.addTemplate(out,crew,c.x-.62,h,c.z+.48,.35,Math.PI,[1,1,1]);
       return;
     }
-    const count=Math.max(1,unit.troopCount??def.troopSize??8),cols=count>=10?4:count>=8?3:2,rows=Math.ceil(count/cols),spacing=.47,template=this.models[asset];
+    const count=Math.max(1,unit.troopCount??def.troopSize??8),cols=count>=10?4:count>=8?3:2,rows=Math.ceil(count/cols),spacing=.49,template=this.models[asset];
     for(let i=0;i<count;i++){
       const row=Math.floor(i/cols),col=i%cols,ox=(col-(Math.min(cols,count-row*cols)-1)/2)*spacing,oz=(row-(rows-1)/2)*spacing;
       if(['lightCavalry','heavyCavalry'].includes(unit.type)){
         this.addHorse(out,c.x+ox,h,c.z+oz,.78,unit.owner===0?0:Math.PI,fTint);
         const rider=this.models[unit.owner===0?'Roman_Centurion.glb':'Greek_Commander.glb'];if(rider)this.addTemplate(out,rider,c.x+ox,h+.48,c.z+oz,.42,unit.owner===0?0:Math.PI,fTint);
-      }else if(template)this.addTemplate(out,template,c.x+ox,h,c.z+oz,.58,unit.owner===0?0:Math.PI,fTint);
+      }else if(template)this.addTemplate(out,template,c.x+ox,h,c.z+oz,TROOP_MODEL_SCALE,unit.owner===0?0:Math.PI,fTint);
     }
     const general=this.state.generals?.find(g=>g.id===unit.generalId);
     if(general){
       const isRoman=general.faction==='ROM';
       const preferred=general.modelKey==='roman-standard'?'Roman_Standard_Bearer.glb':general.modelKey==='greek-hoplit'?'Greek_Hoplite.glb':isRoman?'Roman_Centurion.glb':'Greek_Commander.glb';
       const gModel=this.models[preferred]||this.models[isRoman?'Roman_Centurion.glb':'Greek_Commander.glb'];
-      const gx=c.x+(unit.owner===0?-.58:.58),gz=c.z-.82,seed=general.appearanceSeed||1,scale=.70;
+      const troopHeight=this.templateHeight(template),commanderHeight=this.templateHeight(gModel),heightVariant=general.modelVariation?.height||1;
+      const gx=c.x+(unit.owner===0?-.76:.76),gz=c.z-.82,seed=general.appearanceSeed||1,scale=TROOP_MODEL_SCALE*GENERAL_SIZE_MULTIPLIER*troopHeight/(commanderHeight*heightVariant);
       const tint=isRoman?[1,.83,.75]:[.78,.86,1];
       this.addTemplate(out,gModel,gx,h,gz,scale,unit.owner===0?0:Math.PI,tint,general);
       const namedColors={
@@ -381,7 +454,7 @@ export class HexBattlefield {
       const cape=namedColors[key]||tint.map(v=>v*.60),armor=general.armor==='gold'?[.68,.48,.16]:general.armor==='silver'?[.60,.64,.66]:[.48,.32,.16];
       // A distinct cloak, shoulder ornament and face/hair silhouette are layered onto each commander template.
       const shoulderWidth=(general.modelVariation?.shoulder||1);
-      this.addBox(out,gx,h+.72*scale,gz-.23*scale,.52*scale*shoulderWidth,1.14*scale,.09*scale,cape,Math.sin(seed)*.12);
+      this.addBox(out,gx,h+.70*scale,gz-.25*scale,.66*scale*shoulderWidth,1.28*scale,.10*scale,cape,Math.sin(seed)*.12);
       this.addBox(out,gx-.19*scale*shoulderWidth,h+1.12*scale,gz+.02,.16*scale,.20*scale,.18*scale,armor,0);
       this.addBox(out,gx+.19*scale*shoulderWidth,h+1.12*scale,gz+.02,.16*scale,.20*scale,.18*scale,armor,0);
       const hairColor=general.gender==='female'?(seed%3===0?[.10,.055,.03]:seed%3===1?[.23,.10,.045]:[.34,.14,.06]):(seed%4===0?[.48,.43,.34]:seed%4===1?[.20,.12,.07]:seed%4===2?[.10,.07,.045]:[.30,.18,.10]);
@@ -415,7 +488,12 @@ export class HexBattlefield {
         for(let side of [-1,1])for(let j=0;j<3;j++)this.addBox(out,gx+side*(.10+j*.035)*scale,headY+.18*scale+j*.035*scale,gz+.02,.08*scale,.025*scale,.035*scale,[.58,.65,.25],side*.32);
       }
       const plume=(seed%6===0)?[.12,.24,.62]:(seed%6===1)?[.72,.10,.07]:(seed%6===2)?[.78,.57,.16]:(seed%6===3)?[.26,.48,.30]:(seed%6===4)?[.72,.72,.68]:[.38,.16,.50];
-      if(general.modelVariation?.helmetStyle!=='laurel'){const lean=(seed%2?-.11:.11);this.addBox(out,gx+lean*scale,h+1.49*scale,gz,.085*scale,.33*scale,.10*scale,plume,lean);this.addCone(out,gx+lean*scale,h+1.60*scale,gz,.09*scale,.23*scale,plume,5+(seed%4));}
+      if(general.modelVariation?.helmetStyle!=='laurel'){const lean=(seed%2?-.11:.11);this.addBox(out,gx+lean*scale,h+1.49*scale,gz,.105*scale,.42*scale,.12*scale,plume,lean);this.addCone(out,gx+lean*scale,h+1.60*scale,gz,.105*scale,.29*scale,plume,5+(seed%4));}
+      // A commander standard makes the larger leader easy to distinguish at normal battle zoom.
+      const bannerX=gx+(unit.owner===0?-.42:.42)*scale,bannerZ=gz-.12*scale,bannerColor=cape;
+      this.addCylinder(out,bannerX,h,bannerZ,.018*scale,2.18*scale,metal,6);
+      this.addTriangle(out,[bannerX,h+2.10*scale,bannerZ],[bannerX+(unit.owner===0?-.40:.40)*scale,h+1.94*scale,bannerZ],[bannerX,h+1.62*scale,bannerZ],bannerColor);
+      this.addTriangle(out,[bannerX,h+1.62*scale,bannerZ],[bannerX+(unit.owner===0?-.40:.40)*scale,h+1.94*scale,bannerZ],[bannerX+(unit.owner===0?-.32:.32)*scale,h+1.60*scale,bannerZ],bannerColor.map(v=>v*.82));
       this.addBox(out,gx,h+.82*scale,gz+.21*scale,.12*scale,.38*scale,.055*scale,metal,Math.sin(seed)*.25);
       if(this.specialPulse?.unitId===unit.id){
         const elapsed=performance.now()-(this.specialPulse.start||performance.now()),progress=clamp(elapsed/1450,0,1),lift=Math.sin(progress*Math.PI)*.52*scale,facing=unit.owner===0?1:-1;
@@ -433,6 +511,18 @@ export class HexBattlefield {
       const half=this.radius*(0.215+stableNoise(segment.from.x,segment.from.y,31)*0.025);
       const point=(x,z)=>[x,this.surfaceField.sample(x,z).height+0.038,z];
       const a=point(segment.start.x+px*half,segment.start.z+pz*half),b=point(segment.end.x+px*half,segment.end.z+pz*half),c=point(segment.end.x-px*half,segment.end.z-pz*half),d=point(segment.start.x-px*half,segment.start.z-pz*half);
+      const bankPoint=(x,z)=>[x,this.surfaceField.sample(x,z).height+0.025,z];
+      const l0=bankPoint(segment.start.x+px*half*1.08,segment.start.z+pz*half*1.08),l1=bankPoint(segment.end.x+px*half*1.08,segment.end.z+pz*half*1.08);
+      const l2=bankPoint(segment.end.x+px*half*1.72,segment.end.z+pz*half*1.72),l3=bankPoint(segment.start.x+px*half*1.72,segment.start.z+pz*half*1.72);
+      const r0=bankPoint(segment.start.x-px*half*1.08,segment.start.z-pz*half*1.08),r1=bankPoint(segment.end.x-px*half*1.08,segment.end.z-pz*half*1.08);
+      const r2=bankPoint(segment.end.x-px*half*1.72,segment.end.z-pz*half*1.72),r3=bankPoint(segment.start.x-px*half*1.72,segment.start.z-pz*half*1.72);
+      this.addQuad(out,l0,l1,l2,l3,[.27,.31,.23]);this.addQuad(out,r1,r0,r3,r2,[.27,.31,.23]);
+      const foamPoint=(x,z)=>[x,this.surfaceField.sample(x,z).height+0.048,z];
+      const fl0=foamPoint(segment.start.x+px*half*1.01,segment.start.z+pz*half*1.01),fl1=foamPoint(segment.end.x+px*half*1.01,segment.end.z+pz*half*1.01);
+      const fl2=foamPoint(segment.end.x+px*half*1.12,segment.end.z+pz*half*1.12),fl3=foamPoint(segment.start.x+px*half*1.12,segment.start.z+pz*half*1.12);
+      const fr0=foamPoint(segment.start.x-px*half*1.01,segment.start.z-pz*half*1.01),fr1=foamPoint(segment.end.x-px*half*1.01,segment.end.z-pz*half*1.01);
+      const fr2=foamPoint(segment.end.x-px*half*1.12,segment.end.z-pz*half*1.12),fr3=foamPoint(segment.start.x-px*half*1.12,segment.start.z-pz*half*1.12);
+      this.addQuad(out,fl0,fl1,fl2,fl3,[.50,.69,.66],true);this.addQuad(out,fr1,fr0,fr3,fr2,[.50,.69,.66],true);
       this.addQuad(out,a,b,c,d,waterColor,true);
     }
     for(const tile of tiles){
@@ -489,8 +579,9 @@ export class HexBattlefield {
       this.terrainVertexCount=terrainOut.length/VERTEX_FLOATS;
       this.surfaceSignature=terrainSignature;
     }
-    const unitOut=[];
-    for(const unit of this.state.units)this.addUnit(unitOut,unit);
+    const unitOut=[];this.hasWind=tiles.some(tile=>tile.terrain==='forest');this.hasAnimatedUnits=this.state.units.some(unit=>unit.type!=='hq'&&unit.type!=='special');
+    for(const unit of this.state.units){this.currentSurfaceTag=unit.type==='hq'||unit.type==='special'?0:2;this.addUnit(unitOut,unit);}
+    this.currentSurfaceTag=0;
     const unitData=new Float32Array(unitOut);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.unitBuffer);gl.bufferData(gl.ARRAY_BUFFER,unitData,gl.DYNAMIC_DRAW);
     this.unitVertexCount=unitOut.length/VERTEX_FLOATS;
@@ -547,7 +638,7 @@ export class HexBattlefield {
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
     const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=VERTEX_FLOATS*4;
     gl.enableVertexAttribArray(l.pos);gl.enableVertexAttribArray(l.color);gl.enableVertexAttribArray(l.normal);gl.enableVertexAttribArray(l.biome);gl.enableVertexAttribArray(l.water);
-    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);
+    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,.42,.88,.26);gl.uniform3f(l.fog,.40,.44,.40);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.albedo);gl.uniform1i(l.albedoAtlas,0);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.normal);gl.uniform1i(l.normalAtlas,1);
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.properties);gl.uniform1i(l.materialAtlas,2);
@@ -555,10 +646,10 @@ export class HexBattlefield {
     drawBuffer(this.buffer,this.terrainVertexCount);drawBuffer(this.unitBuffer,this.unitVertexCount);this.drawOverlay();this.ensureWaterAnimation();
   }
   ensureWaterAnimation(){
-    if(!this.hasWater||this.disposed||this.waterAnimationFrame!==null)return;
+    if((!this.hasWater&&!this.hasWind&&!this.hasAnimatedUnits)||this.disposed||this.waterAnimationFrame!==null)return;
     const tick=timestamp=>{
-      if(this.disposed||!this.hasWater){this.waterAnimationFrame=null;return;}
-      if(timestamp-this.waterAnimationLastFrame>=50){this.waterAnimationLastFrame=timestamp;this.render();}
+      if(this.disposed||(!this.hasWater&&!this.hasWind&&!this.hasAnimatedUnits)){this.waterAnimationFrame=null;return;}
+      if(timestamp-this.waterAnimationLastFrame>=33){this.waterAnimationLastFrame=timestamp;this.render();}
       this.waterAnimationFrame=requestAnimationFrame(tick);
     };
     this.waterAnimationFrame=requestAnimationFrame(tick);

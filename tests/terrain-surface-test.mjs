@@ -39,6 +39,13 @@ for(const size of ['small','standard','large','huge']){
 assert.ok(TERRAIN_BIOMES.mountain[1]>TERRAIN_BIOMES.plain[1],'mountains must carry a stronger exposed-rock mask');
 assert.ok(TERRAIN_BIOMES.plain[0]>TERRAIN_BIOMES.mountain[0],'plains must carry a stronger vegetation mask');
 assert.ok(TERRAIN_BIOMES.coast[2]>TERRAIN_BIOMES.forest[2],'coasts must carry a stronger sand mask');
+const singleTileField=terrain=>createTerrainField([{x:0,y:0,terrain,elevation:TERRAIN[terrain].height}],radius,centerAt,colors);
+const reliefSamples=[[-1.2,-1.0],[-.4,-1.25],[.5,-1.0],[1.2,-.25],[.8,.85],[-.25,1.2],[-1.0,.55],[.15,.1]];
+const elevationSpan=field=>{const values=reliefSamples.map(([x,z])=>field.sample(x,z).height);return Math.max(...values)-Math.min(...values);};
+const mountainField=singleTileField('mountain'),plainField=singleTileField('plain');
+assert.ok(elevationSpan(mountainField)>0.12,'mountain ground must have visible continuous ridge and valley relief');
+assert.ok(elevationSpan(mountainField)>elevationSpan(plainField)+0.06,'mountain relief must be stronger than the surrounding plain');
+for(const [x,z] of reliefSamples)assert.equal(mountainField.sample(x,z).height,mountainField.sample(x,z).height,'terrain relief must be deterministic');
 const isolated=createTerrainField([
   {x:0,y:0,terrain:'plain',elevation:0},
   {x:10,y:0,terrain:'mountain',elevation:1.5},
@@ -62,6 +69,15 @@ assert.ok(fragmentShader.includes('step(0.0,vBiome.r)'),'PBR terrain materials m
 assert.ok(fragmentShader.includes('varying vec3 vBiome;'),'fragment shader must receive biome masks');
 assert.ok(rendererSource.includes('const stride=VERTEX_FLOATS*4;'),'GPU vertex stride must use the shared thirteen-float layout');
 assert.ok(rendererSource.includes('const VERTEX_FLOATS=13;'),'renderer must define the thirteen-float vertex layout');
+assert.ok(rendererSource.includes('const TROOP_MODEL_SCALE=0.68;'),'battle troops must use a visible base model scale');
+assert.ok(rendererSource.includes('const GENERAL_SIZE_MULTIPLIER=1.5;'),'attached generals must be 1.5 times normal troop model height');
+assert.ok(rendererSource.includes('TROOP_MODEL_SCALE*GENERAL_SIZE_MULTIPLIER*troopHeight/(commanderHeight*heightVariant)'),'general scaling must normalize source GLB heights');
+assert.ok(rendererSource.includes('float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));'),'forest foliage must receive a wind animation tag');
+assert.ok(rendererSource.includes('float troop=step(1.5,aWater);'),'troop vertices must receive an idle animation tag');
+assert.ok(rendererSource.includes('this.hasWind=tiles.some(tile=>tile.terrain===\\'forest\\')'),'forest maps must activate the wind animation loop');
+assert.ok(rendererSource.includes('this.addEllipsoid(out,'),'forest dressing must include rounded Mediterranean canopy meshes');
+assert.ok(rendererSource.includes('foamPoint=(x,z)=>'),'river segments must include foam-edge geometry');
+
 assert.ok(rendererSource.includes('this.terrainVertexCount=terrainOut.length/VERTEX_FLOATS;'),'terrain draw count must use the full vertex layout');
 assert.ok(rendererSource.includes('this.unitVertexCount=unitOut.length/VERTEX_FLOATS;'),'troop draw count must use the full vertex layout');
 assert.ok(!rendererSource.includes('terrainOut.length/9')&&!rendererSource.includes('unitOut.length/9'),'no renderer draw count may use the obsolete nine-float layout');
