@@ -1,7 +1,7 @@
 import { TERRAIN, UNIT_TYPES, getHexNeighbors } from '/shared/rules.js';
 import { parseGlb } from '/shared/glb-parser.js';
 import { createTerrainField, buildRiverSegments } from '/shared/terrain-surface.js';
-import { createTerrainMaterialAtlases } from '/shared/terrain-materials.js';
+import { createTerrainMaterialMipmaps } from '/shared/terrain-materials.js';
 
 const MODELS='/assets/models/';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -137,24 +137,27 @@ void main(){
   const p=gl.createProgram();gl.attachShader(p,compile(gl,gl.VERTEX_SHADER,vs));gl.attachShader(p,compile(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;
 }
 
-function uploadMaterialTexture(gl,atlas){
+function uploadMaterialTexture(gl,mipmaps,field){
   const texture=gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D,texture);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,atlas.width,atlas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas.data);
+  for(let level=0;level<mipmaps.length;level++){
+    const atlas=mipmaps[level];
+    gl.texImage2D(gl.TEXTURE_2D,level,gl.RGBA,atlas.width,atlas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas[field]);
+  }
   return texture;
 }
 function createTerrainMaterialTextures(gl){
-  const atlases=createTerrainMaterialAtlases(128);
+  const mipmaps=createTerrainMaterialMipmaps(128);
   const previousAlignment=gl.getParameter(gl.UNPACK_ALIGNMENT);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
   const textures={
-    albedo:uploadMaterialTexture(gl,{width:atlases.width,height:atlases.height,data:atlases.albedo}),
-    normal:uploadMaterialTexture(gl,{width:atlases.width,height:atlases.height,data:atlases.normal}),
-    properties:uploadMaterialTexture(gl,{width:atlases.width,height:atlases.height,data:atlases.properties})
+    albedo:uploadMaterialTexture(gl,mipmaps,'albedo'),
+    normal:uploadMaterialTexture(gl,mipmaps,'normal'),
+    properties:uploadMaterialTexture(gl,mipmaps,'properties')
   };
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,previousAlignment);
   gl.bindTexture(gl.TEXTURE_2D,null);

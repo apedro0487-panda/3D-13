@@ -90,3 +90,60 @@ export function createTerrainMaterialAtlases(tileSize=TERRAIN_MATERIAL_ATLAS_TIL
   }
   return {width,height,tileSize,albedo,normal,properties};
 }
+
+function downsampleAtlas(source){
+  if(source.tileSize<=1)return null;
+  const tileSize=source.tileSize/2,width=tileSize*2,pixelCount=width*width;
+  const albedo=new Uint8Array(pixelCount*4),normal=new Uint8Array(pixelCount*4),properties=new Uint8Array(pixelCount*4);
+  const targets={albedo,normal,properties};
+  for(let materialIndex=0;materialIndex<4;materialIndex++){
+    const sourceX=(materialIndex%2)*source.tileSize,sourceY=Math.floor(materialIndex/2)*source.tileSize;
+    const targetX=(materialIndex%2)*tileSize,targetY=Math.floor(materialIndex/2)*tileSize;
+    for(let y=0;y<tileSize;y++)for(let x=0;x<tileSize;x++){
+      const targetIndex=((targetY+y)*width+targetX+x)*4;
+      for(const [name,target] of Object.entries(targets)){
+        const sourceData=source[name];
+        const positions=[
+          ((sourceY+y*2)*source.width+sourceX+x*2)*4,
+          ((sourceY+y*2)*source.width+sourceX+x*2+1)*4,
+          ((sourceY+y*2+1)*source.width+sourceX+x*2)*4,
+          ((sourceY+y*2+1)*source.width+sourceX+x*2+1)*4
+        ];
+        if(name==='normal'){
+          let nx=0,ny=0,nz=0;
+          for(const pos of positions){nx+=sourceData[pos]/127.5-1;ny+=sourceData[pos+1]/127.5-1;nz+=sourceData[pos+2]/127.5-1;}
+          const length=Math.hypot(nx,ny,nz)||1;
+          writePixel(target,targetIndex,(nx/length)*0.5+0.5,(ny/length)*0.5+0.5,(nz/length)*0.5+0.5);
+        }else{
+          for(let channel=0;channel<4;channel++){
+            target[targetIndex+channel]=Math.round((sourceData[positions[0]+channel]+sourceData[positions[1]+channel]+sourceData[positions[2]+channel]+sourceData[positions[3]+channel])/4);
+          }
+        }
+      }
+    }
+    for(const name of Object.keys(targets)){
+      const target=targets[name];
+      for(let y=0;y<tileSize;y++){
+        const first=((targetY+y)*width+targetX)*4;
+        const last=((targetY+y)*width+targetX+tileSize-1)*4;
+        target.copyWithin(last,first,first+4);
+      }
+      for(let x=0;x<tileSize;x++){
+        const first=(targetY*width+targetX+x)*4;
+        const last=((targetY+tileSize-1)*width+targetX+x)*4;
+        target.copyWithin(last,first,first+4);
+      }
+    }
+  }
+  return {width,height:width,tileSize,albedo,normal,properties};
+}
+
+export function createTerrainMaterialMipmaps(tileSize=TERRAIN_MATERIAL_ATLAS_TILE_SIZE){
+  const levels=[createTerrainMaterialAtlases(tileSize)];
+  while(levels[levels.length-1].tileSize>1){
+    const next=downsampleAtlas(levels[levels.length-1]);
+    if(!next)break;
+    levels.push(next);
+  }
+  return levels;
+}

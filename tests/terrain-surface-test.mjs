@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createInitialState,getHexNeighbors,TERRAIN } from '../shared/rules.js';
 import { createTerrainField,buildRiverSegments,TERRAIN_BIOMES } from '../shared/terrain-surface.js';
-import { createTerrainMaterialAtlases,TERRAIN_MATERIAL_NAMES } from '../shared/terrain-materials.js';
+import { createTerrainMaterialAtlases,createTerrainMaterialMipmaps,TERRAIN_MATERIAL_NAMES } from '../shared/terrain-materials.js';
 
 const radius=1.36;
 const centerAt=(x,y)=>({x:radius*1.5*x,z:Math.sqrt(3)*radius*(y+0.5*(Math.round(x)&1))});
@@ -59,6 +59,27 @@ assert.ok(rendererSource.includes('const stride=13*4;'),'GPU vertex stride must 
 assert.ok(rendererSource.includes("vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36)"),'biome attribute offset must match vertex layout');
 assert.ok(rendererSource.includes("vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,48)"),'water flag offset must match vertex layout');
 assert.ok(rendererSource.includes("edges.reduce((best,next)=>next.distance<best.distance?next:best,edges[0])"),'coast details must face the nearest map edge');
+
+const mipmaps=createTerrainMaterialMipmaps(32);
+assert.deepEqual(mipmaps.map(level=>level.tileSize),[32,16,8,4,2,1],'PBR maps must include a complete mip chain');
+for(const level of mipmaps){
+  assert.equal(level.width,level.tileSize*2);
+  assert.equal(level.height,level.tileSize*2);
+  for(let materialIndex=0;materialIndex<4;materialIndex++){
+    const originX=(materialIndex%2)*level.tileSize,originY=Math.floor(materialIndex/2)*level.tileSize;
+    for(const field of ['albedo','normal','properties']){
+      const data=level[field],width=level.width;
+      for(let offset=0;offset<level.tileSize;offset++){
+        const left=((originY+offset)*width+originX)*4;
+        const right=((originY+offset)*width+originX+level.tileSize-1)*4;
+        const top=(originY*width+originX+offset)*4;
+        const bottom=((originY+level.tileSize-1)*width+originX+offset)*4;
+        assert.deepEqual([...data.slice(left,left+4)],[...data.slice(right,right+4)],'each mip level must preserve horizontal tile seams');
+        assert.deepEqual([...data.slice(top,top+4)],[...data.slice(bottom,bottom+4)],'each mip level must preserve vertical tile seams');
+      }
+    }
+  }
+}
 const atlas=createTerrainMaterialAtlases(32);
 assert.equal(atlas.width,64);
 assert.equal(atlas.height,64);
@@ -92,7 +113,8 @@ for(const material of materialCenters){
   assert.ok(material.properties[0]>80&&material.properties[0]<255,'roughness must be within a physical display range');
   assert.ok(material.properties[1]>120&&material.properties[1]<=255,'ambient occlusion must be stored in the packed material map');
 }
-assert.ok(rendererSource.includes("createTerrainMaterialAtlases(128)"),'renderer must upload the generated PBR maps');
+assert.ok(rendererSource.includes("createTerrainMaterialMipmaps(128)"),'renderer must upload the generated PBR maps and mip levels');
+assert.ok(rendererSource.includes('gl.LINEAR_MIPMAP_LINEAR'),'terrain textures must use trilinear minification filtering');
 assert.ok(rendererSource.includes("gl.uniform1i(l.normalAtlas,1)"),'normal atlas sampler must be bound');
 assert.ok(rendererSource.includes("gl.uniform1i(l.materialAtlas,2)"),'roughness/AO atlas sampler must be bound');
 console.log('Continuous terrain / river / biome / tileable PBR atlas tests: PASS');
