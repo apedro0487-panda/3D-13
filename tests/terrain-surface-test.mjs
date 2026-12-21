@@ -47,7 +47,9 @@ assert.ok(isolated.sample(0,0).biome[0]>0.8,'isolated plain sample should preser
 assert.ok(isolated.sample(200,0).biome[1]>0.9,'isolated mountain sample should preserve rock identity');
 assert.ok(isolated.sample(400,0).biome[2]>0.9,'isolated coast sample should preserve sand identity');
 const rendererSource=await readFile(new URL('../public/hex-renderer.js',import.meta.url),'utf8');
-const fragmentShader=rendererSource.match(/const fs=`([\s\S]*?)`;/)?.[1]||'';
+const fragmentStart=rendererSource.indexOf('const fs=`');
+const fragmentEnd=rendererSource.indexOf('`;\n  const p=gl.createProgram',fragmentStart);
+const fragmentShader=fragmentStart>=0&&fragmentEnd>fragmentStart?rendererSource.slice(fragmentStart+10,fragmentEnd):'';/)?.[1]||'';
 assert.ok(rendererSource.includes('attribute vec3 aBiome'),'vertex shader must expose biome masks');
 assert.ok(fragmentShader.includes('varying vec3 vBiome;'),'fragment shader must receive biome masks');
 assert.ok(rendererSource.includes('const stride=13*4;'),'GPU vertex stride must match thirteen float attributes');
