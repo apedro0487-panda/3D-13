@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createInitialState,getHexNeighbors,TERRAIN } from '../shared/rules.js';
-import { createTerrainField,buildRiverSegments } from '../shared/terrain-surface.js';
+import { createTerrainField,buildRiverSegments,TERRAIN_BIOMES } from '../shared/terrain-surface.js';
 
 const radius=1.36;
 const centerAt=(x,y)=>({x:radius*1.5*x,z:Math.sqrt(3)*radius*(y+0.5*(Math.round(x)&1))});
@@ -25,7 +25,7 @@ for(const size of ['small','standard','large','huge']){
     assert.equal(visited.size,waterTiles.length,'all river and bridge cells must belong to one connected watercourse');
 
     const field=createTerrainField(state.map.tiles,radius,centerAt,colors);
-    for(const tile of state.map.tiles){const c=centerAt(tile.x,tile.y),sample=field.sample(c.x,c.z);assert.ok(Number.isFinite(sample.height));assert.ok(sample.color.every(Number.isFinite));}
+    for(const tile of state.map.tiles){const c=centerAt(tile.x,tile.y),sample=field.sample(c.x,c.z);assert.ok(Number.isFinite(sample.height));assert.ok(sample.color.every(Number.isFinite));assert.equal(sample.biome.length,3);assert.ok(sample.biome.every(value=>Number.isFinite(value)&&value>=0&&value<=1));}
     const segment=segments[Math.floor(segments.length/2)];
     const mx=(segment.start.x+segment.end.x)/2,mz=(segment.start.z+segment.end.z)/2;
     const left=field.sample(mx-0.01,mz),right=field.sample(mx+0.01,mz);
@@ -33,4 +33,16 @@ for(const size of ['small','standard','large','huge']){
     assert.ok(left.color.every((value,index)=>Math.abs(value-right.color[index])<0.08),'terrain material colors must blend smoothly across a tile boundary');
   }
 }
-console.log('Continuous terrain surface / connected river tests: PASS');
+// Explicit biome masks are terrain metadata, not guesses based on material RGB.
+assert.ok(TERRAIN_BIOMES.mountain[1]>TERRAIN_BIOMES.plain[1],'mountains must carry a stronger exposed-rock mask');
+assert.ok(TERRAIN_BIOMES.plain[0]>TERRAIN_BIOMES.mountain[0],'plains must carry a stronger vegetation mask');
+assert.ok(TERRAIN_BIOMES.coast[2]>TERRAIN_BIOMES.forest[2],'coasts must carry a stronger sand mask');
+const isolated=createTerrainField([
+  {x:0,y:0,terrain:'plain',elevation:0},
+  {x:10,y:0,terrain:'mountain',elevation:1.5},
+  {x:20,y:0,terrain:'coast',elevation:0}
+],radius,(x,y)=>({x:x*20,z:y*20}),colors);
+assert.ok(isolated.sample(0,0).biome[0]>0.8,'isolated plain sample should preserve vegetation identity');
+assert.ok(isolated.sample(200,0).biome[1]>0.9,'isolated mountain sample should preserve rock identity');
+assert.ok(isolated.sample(400,0).biome[2]>0.9,'isolated coast sample should preserve sand identity');
+console.log('Continuous terrain surface / connected river / biome material tests: PASS');

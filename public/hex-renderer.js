@@ -33,7 +33,7 @@ async function loadGlb(url){
 
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 function createProgram(gl){
-  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute float aWater;uniform mat4 uViewProjection;uniform float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=aWater;vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vWorld=aPosition;vWater=aWater;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
+  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=aWater;vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=aPosition;vWater=aWater;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
   const fs=`precision mediump float;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -65,20 +65,25 @@ void main(){
   float grain=noise2(p*34.0);
   float sandLines=0.5+0.5*sin(p.x*7.0+p.y*1.5+macro*7.0+(noise2(p*2.0)-0.5)*2.0);
 
-  float greenery=clamp((vColor.g-vColor.r)*4.2,0.0,0.78);
-  float sandy=clamp((vColor.r-vColor.b)*3.1,0.0,0.95);
-  float stony=clamp(1.0-abs(vColor.r-vColor.g)*2.6-abs(vColor.g-vColor.b)*2.2,0.0,0.95);
-  float grassPatch=greenery*smoothstep(0.31,0.74,patch+macro*0.24);
-  vec3 soilColor=mix(vec3(0.17,0.13,0.085),vec3(0.31,0.22,0.13),soilDetail);
-  vec3 grassColor=mix(vec3(0.11,0.19,0.09),vec3(0.29,0.37,0.17),patch);
-  grassColor+=vec3(0.035,0.045,0.02)*smoothstep(0.76,0.96,grain);
-  vec3 sandColor=mix(vec3(0.51,0.40,0.25),vec3(0.76,0.65,0.44),sandLines);
-  vec3 stoneColor=mix(vec3(0.27,0.27,0.25),vec3(0.54,0.53,0.49),soilDetail);
-  vec3 landColor=mix(vColor,soilColor,0.20);
-  landColor=mix(landColor,grassColor,grassPatch*0.55);
-  landColor=mix(landColor,sandColor,sandy*0.48);
-  landColor=mix(landColor,stoneColor,stony*0.48);
-  float groundVariation=0.94+macro*0.12+(grain-0.5)*0.075;
+  vec3 surfaceNormal=normalize(vNormal);
+  float slope=1.0-clamp(surfaceNormal.y,0.0,1.0);
+  float vegetation=clamp(vBiome.r,0.0,1.0);
+  float rockMask=clamp(vBiome.g+slope*1.35+max(vWorld.y-0.85,0.0)*0.10-vegetation*0.12,0.0,1.0);
+  float sandMask=clamp(vBiome.b,0.0,1.0);
+  float grassPatch=vegetation*smoothstep(0.29,0.73,patch+macro*0.25)*(1.0-smoothstep(0.18,0.88,slope));
+  float scree=smoothstep(0.20,0.72,slope+vBiome.g*0.48);
+  vec3 soilColor=mix(vec3(0.15,0.115,0.075),vec3(0.34,0.245,0.145),soilDetail);
+  vec3 grassColor=mix(vec3(0.105,0.17,0.075),vec3(0.32,0.39,0.19),patch);
+  grassColor+=vec3(0.035,0.045,0.018)*smoothstep(0.74,0.96,grain);
+  vec3 sandColor=mix(vec3(0.48,0.37,0.23),vec3(0.78,0.67,0.45),sandLines);
+  vec3 limestoneColor=mix(vec3(0.30,0.30,0.27),vec3(0.67,0.64,0.56),soilDetail);
+  float rockStrata=0.5+0.5*sin(p.x*11.0+p.y*5.2+macro*8.0+(noise2(p*3.1)-0.5)*3.0);
+  limestoneColor=mix(limestoneColor,vec3(0.72,0.69,0.61),smoothstep(0.66,0.91,rockStrata)*0.28);
+  vec3 landColor=mix(vColor,soilColor,0.24);
+  landColor=mix(landColor,grassColor,grassPatch*0.68);
+  landColor=mix(landColor,sandColor,sandMask*0.76);
+  landColor=mix(landColor,limestoneColor,clamp(rockMask*0.78+scree*0.22,0.0,1.0));
+  float groundVariation=0.93+macro*0.13+(grain-0.5)*0.075;
   landColor*=groundVariation;
 
   float flow=0.5+0.5*sin((vWorld.x+vWorld.z*0.65)*3.1-uTime*2.7);
@@ -109,7 +114,7 @@ export class HexBattlefield {
     this.ctx=this.overlay.getContext('2d');
     this.gl=this.glCanvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'})||this.glCanvas.getContext('experimental-webgl');
     if(!this.gl)throw new Error('이 PC에서 WebGL을 사용할 수 없습니다.');
-    this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),water:this.gl.getAttribLocation(this.program,'aWater'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime')};
+    this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),biome:this.gl.getAttribLocation(this.program,'aBiome'),water:this.gl.getAttribLocation(this.program,'aWater'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime')};
     this.buffer=this.gl.createBuffer();this.unitBuffer=this.gl.createBuffer();this.terrainVertexCount=0;this.unitVertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceSignature='';this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
   }
   async loadAssets(){
@@ -146,10 +151,10 @@ export class HexBattlefield {
     const projection=mat4Ortho(-this.viewHalfHeight*aspect,this.viewHalfHeight*aspect,-this.viewHalfHeight,this.viewHalfHeight,0.1,500);
     this.matrix=mat4Mul(projection,view);
   }
-  addTriangle(out,a,b,c,color,water=false){
+  addTriangle(out,a,b,c,color,water=false,biome=[0,0,0]){
     const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ac=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     let n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],l=Math.hypot(...n)||1;n=n.map(v=>v/l);
-    for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],water?1:0);
+    for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],biome[0],biome[1],biome[2],water?1:0);
   }
   terrainVertexAttributes(x,z){
     const key=terrainVertexKey(x,z),cached=this.surfaceVertexCache.get(key);if(cached)return cached;
@@ -159,12 +164,12 @@ export class HexBattlefield {
     let normal=[-dx,1,-dz],length=Math.hypot(...normal)||1;normal=normal.map(v=>v/length);
     const variation=0.978+(stableNoise(Math.round(x*1.8),Math.round(z*1.8),91)-0.5)*0.045;
     const color=sample.color.map(v=>clamp(v*variation,0,1));
-    const attributes={x,y:sample.height,z,color,normal};this.surfaceVertexCache.set(key,attributes);return attributes;
+    const attributes={x,y:sample.height,z,color,normal,biome:sample.biome};this.surfaceVertexCache.set(key,attributes);return attributes;
   }
   addTerrainTriangle(out,a,b,c){
-    for(const p of [a,b,c]){const v=this.terrainVertexAttributes(p[0],p[2]);out.push(v.x,v.y,v.z,v.color[0],v.color[1],v.color[2],v.normal[0],v.normal[1],v.normal[2],0);}
+    for(const p of [a,b,c]){const v=this.terrainVertexAttributes(p[0],p[2]);out.push(v.x,v.y,v.z,v.color[0],v.color[1],v.color[2],v.normal[0],v.normal[1],v.normal[2],v.biome[0],v.biome[1],v.biome[2],0);}
   }
-  addQuad(out,a,b,c,d,color,water=false){this.addTriangle(out,a,b,c,color,water);this.addTriangle(out,a,c,d,color,water);}
+  addQuad(out,a,b,c,d,color,water=false,biome=[0,0,0]){this.addTriangle(out,a,b,c,color,water,biome);this.addTriangle(out,a,c,d,color,water,biome);}
   addBox(out,cx,cy,cz,sx,sy,sz,color,yaw=0){
     const pts=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]].map(([x,y,z])=>{x*=sx;y*=sy;z*=sz;return[cx+x*Math.cos(yaw)-z*Math.sin(yaw),cy+y,cz+x*Math.sin(yaw)+z*Math.cos(yaw)];});
     const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];for(const f of faces)this.addQuad(out,pts[f[0]],pts[f[1]],pts[f[2]],pts[f[3]],color);
@@ -468,10 +473,10 @@ export class HexBattlefield {
     return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${Object.keys(this.models).length}`;
   }
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
-    const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=10*4;
-    gl.enableVertexAttribArray(l.pos);gl.enableVertexAttribArray(l.color);gl.enableVertexAttribArray(l.normal);gl.enableVertexAttribArray(l.water);
+    const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=13*4;
+    gl.enableVertexAttribArray(l.pos);gl.enableVertexAttribArray(l.color);gl.enableVertexAttribArray(l.normal);gl.enableVertexAttribArray(l.biome);gl.enableVertexAttribArray(l.water);
     gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);
-    const drawBuffer=(buffer,count)=>{if(!count)return;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(l.pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(l.color,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,stride,24);gl.vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,36);gl.drawArrays(gl.TRIANGLES,0,count);};
+    const drawBuffer=(buffer,count)=>{if(!count)return;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(l.pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(l.color,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,stride,24);gl.vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36);gl.vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,48);gl.drawArrays(gl.TRIANGLES,0,count);};
     drawBuffer(this.buffer,this.terrainVertexCount);drawBuffer(this.unitBuffer,this.unitVertexCount);this.drawOverlay();this.ensureWaterAnimation();
   }
   ensureWaterAnimation(){
