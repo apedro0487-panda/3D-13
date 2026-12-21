@@ -120,11 +120,26 @@ export class HexBattlefield {
     const peak=[cx+(stableNoise(seed,2,4)-0.5)*rx*0.48,cy+height,cz+(stableNoise(seed,3,5)-0.5)*rz*0.48];
     for(let i=0;i<sides;i++){const j=(i+1)%sides,shade=0.82+stableNoise(i,seed,6)*0.30,face=color.map(v=>clamp(v*shade,0,1)),side=color.map(v=>clamp(v*(0.68+stableNoise(i,seed,7)*0.18),0,1));this.addTriangle(out,base[i],base[j],middle[j],side);this.addTriangle(out,base[i],middle[j],middle[i],face);this.addTriangle(out,middle[i],middle[j],peak,color.map(v=>clamp(v*(0.88+stableNoise(i,seed,8)*0.24),0,1)));}
   }
+  addContinuousTerrainMesh(out){
+    const {width,height}=this.state.map,minX=-this.radius,maxX=this.radius*1.5*(width-1)+this.radius,minZ=-this.radius;
+    let maxCenterZ=0;for(let x=0;x<width;x++)maxCenterZ=Math.max(maxCenterZ,this.hexCenter(x,height-1).z);
+    const maxZ=maxCenterZ+this.radius,spacing=this.radius*0.48;
+    const columns=Math.max(2,Math.ceil((maxX-minX)/spacing)),rows=Math.max(2,Math.ceil((maxZ-minZ)/spacing));
+    const grid=new Array((columns+1)*(rows+1));
+    for(let row=0;row<=rows;row++){
+      const z=minZ+(maxZ-minZ)*row/rows;
+      for(let column=0;column<=columns;column++){
+        const x=minX+(maxX-minX)*column/columns,attributes=this.terrainVertexAttributes(x,z);
+        grid[row*(columns+1)+column]=[attributes.x,attributes.y,attributes.z];
+      }
+    }
+    for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){
+      const a=grid[row*(columns+1)+column],b=grid[row*(columns+1)+column+1],d=grid[(row+1)*(columns+1)+column],c=grid[(row+1)*(columns+1)+column+1];
+      this.addTerrainTriangle(out,a,d,c);this.addTerrainTriangle(out,a,c,b);
+    }
+  }
   addHex(out,tile,variation=0,cornerHeights=null){
-    const {x,y,terrain}=tile,c=this.hexCenter(x,y),r=this.radius,h=this.surfaceCenterHeightMap.get(y*this.state.map.width+x)??getTileElevation(tile),pts=[];
-    for(let i=0;i<6;i++){const a=i*Math.PI/3,vertexH=Number.isFinite(cornerHeights?.[i])?cornerHeights[i]:h;pts.push([c.x+Math.cos(a)*r,vertexH,c.z+Math.sin(a)*r]);}
-    const center=[c.x,h,c.z];
-    for(let i=0;i<6;i++)this.addTerrainTriangle(out,center,pts[i],pts[(i+1)%6]);
+    const {x,y,terrain}=tile,c=this.hexCenter(x,y),h=this.surfaceCenterHeightMap.get(y*this.state.map.width+x)??getTileElevation(tile);
     if(terrain==='forest'){
       const count=3+Math.floor(stableNoise(x,y,11)*2);
       for(let i=0;i<count;i++){
@@ -333,10 +348,9 @@ export class HexBattlefield {
       this.hasWater=tiles.some(tile=>tile.terrain==='river'||tile.terrain==='lake'||tile.watercourse===true);
       this.surfaceSignature=terrainSignature;
     }
+    this.addContinuousTerrainMesh(out);
     for(const tile of tiles){
-      const center=this.hexCenter(tile.x,tile.y),corners=[];
-      for(let i=0;i<6;i++){const angle=i*Math.PI/3,vx=center.x+Math.cos(angle)*this.radius,vz=center.z+Math.sin(angle)*this.radius;corners.push(this.cornerHeightMap.get(terrainVertexKey(vx,vz))??this.surfaceField.sample(vx,vz).height);}
-      const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation,corners);
+      const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation);
     }
     this.addWaterNetwork(out);
     for(const unit of this.state.units)this.addUnit(out,unit);
