@@ -1,0 +1,21 @@
+name: Stage 2 terrain regression
+on:
+  push:
+    branches:
+      - stage-2/mediterranean-terrain
+  pull_request:
+    branches:
+      - main
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: node --check public/hex-renderer.js
+      - run: node --check shared/rules.js

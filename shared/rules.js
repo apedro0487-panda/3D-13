@@ -29,30 +29,37 @@ export function getHexNeighbors(x,y) {
 
 const OBJECTIVE_NAMES = ['북부 성채','델포이 신전','왕도 광장'];
 const TERRAIN_KEYS = Object.keys(TERRAIN);
+function terrainNoise(x,y,seed=0) {
+  const broadA=Math.sin((x+seed*0.13)*0.34+Math.sin((y+seed*0.11)*0.21)*1.25);
+  const broadB=Math.cos((y-seed*0.07)*0.31+Math.cos((x+seed*0.05)*0.18)*1.15);
+  const detail=Math.sin((x*1.73+y*0.91+seed*0.37)*0.77);
+  return Math.max(0.001,Math.min(0.999,0.5+broadA*0.19+broadB*0.17+detail*0.065));
+}
+
+function terrainElevation(terrain,x,y,w,h,seed=0) {
+  const base=TERRAIN[terrain]?.height??0;
+  const regional=(Math.sin((x+seed*0.11)*0.27)+Math.cos((y-seed*0.07)*0.31)+Math.sin((x+y+seed)*0.13))/3;
+  const detail=(terrainNoise(x,y,seed+31)-0.5)*2;
+  const amplitude={plain:0.055,forest:0.075,hill:0.18,mountain:0.24,river:0.012,lake:0.012,coast:0.025,desert:0.07,road:0.035,urban:0.025,fort:0.025,ruins:0.045}[terrain]??0.05;
+  return Number((base+regional*amplitude+detail*amplitude*0.28).toFixed(3));
+}
+
 function pickTerrain(x,y,w,h,seed=0,preset='balanced') {
-  const nx=x/w, ny=y/h;
-  const roll=(Math.sin((x+1)*127.1+(y+1)*311.7+seed*74.7)*43758.5453)%1;
-  const n=Math.abs(roll);
-  // Presets change the visual/tactical mix while keeping all terrain types in the game.
-  const weights={
-    balanced:[.035,.075,.145,.22,.26,.30,.34,.37],
-    woodland:[.025,.055,.16,.42,.47,.50,.53,.58],
-    highlands:[.025,.23,.48,.59,.63,.66,.69,.74],
-    riverlands:[.07,.095,.15,.23,.27,.31,.36,.40],
-    coastlands:[.025,.055,.095,.16,.20,.43,.58,.63]
-  }[preset]||[.035,.075,.145,.22,.26,.30,.34,.37];
-  // Keep deployment zones open enough for the opening formations.
-  if ((nx<0.13 || nx>0.87) && n<0.60) return n<0.16?'forest':'plain';
-  if (n<weights[0]) return 'lake';
-  if (n<weights[1]) return 'mountain';
-  if (n<weights[2]) return 'hill';
-  if (n<weights[3]) return 'forest';
-  if (n<weights[4]) return 'ruins';
-  if (n<weights[5]) return 'desert';
-  if (n<weights[6]) return 'coast';
-  if (n<weights[7]) return 'road';
+  const nx=x/w,n=terrainNoise(x,y,seed);
+  const weights={balanced:[.035,.075,.145,.22,.26,.30,.34,.37],woodland:[.025,.055,.16,.42,.47,.50,.53,.58],highlands:[.025,.23,.48,.59,.63,.66,.69,.74],riverlands:[.07,.095,.15,.23,.27,.31,.36,.40],coastlands:[.025,.055,.095,.16,.20,.43,.58,.63]}[preset]||[.035,.075,.145,.22,.26,.30,.34,.37];
+  if((nx<0.13||nx>0.87)&&n<0.60)return n<0.16?'forest':'plain';
+  if(n<weights[0])return 'lake';
+  if(n<weights[1])return 'mountain';
+  if(n<weights[2])return 'hill';
+  if(n<weights[3])return 'forest';
+  if(n<weights[4])return 'ruins';
+  if(n<weights[5])return 'desert';
+  if(n<weights[6])return 'coast';
+  if(n<weights[7])return 'road';
   return 'plain';
 }
+
+
 
 export function createInitialState(playerNames=['로마 군단','그리스 연합군'], options={}) {
   const size=MAP_SIZES[options.mapSize] || MAP_SIZES.standard;
@@ -62,24 +69,54 @@ export function createInitialState(playerNames=['로마 군단','그리스 연�
   const terrainSet=new Set(terrainTypes);
   const width=Math.max(12,Math.min(40,Number(options.width)||size.width));
   const height=Math.max(10,Math.min(30,Number(options.height)||size.height));
+  const seed=Number.isFinite(Number(options.seed))?Number(options.seed):11;
   const objCoords=[
     {x:Math.round(width*0.25),y:Math.round(height*0.22)},
     {x:Math.round(width*0.50),y:Math.round(height*0.52)},
     {x:Math.round(width*0.75),y:Math.round(height*0.78)}
   ];
   const tiles=[];
+  const riverPathCells=[];
+  if(terrainSet.has('river')){
+    const start={x:Math.max(1,Math.min(width-2,Math.round(width*0.49))),y:1};
+    const goal={x:Math.max(1,Math.min(width-2,Math.round(width*0.51+Math.sin(seed*0.19)*1.4))),y:height-2};
+    const keyOf=p=>`${p.x},${p.y}`;
+    const blocked=new Set(objCoords.map(keyOf)),queue=[start],parent=new Map([[keyOf(start),null]]);
+    for(let cursor=0;cursor<queue.length&&!parent.has(keyOf(goal));cursor++){
+      const current=queue[cursor];
+      const candidates=getHexNeighbors(current.x,current.y)
+        .filter(p=>p.x>0&&p.x<width-1&&p.y>0&&p.y<height-1&&!blocked.has(keyOf(p))&&!parent.has(keyOf(p)));
+      candidates.sort((a,b)=>{
+        const targetA=width*0.49+Math.sin((a.y+seed*0.03)*0.43)*1.75+Math.sin((a.y+seed*0.01)*0.17)*0.55;
+        const targetB=width*0.49+Math.sin((b.y+seed*0.03)*0.43)*1.75+Math.sin((b.y+seed*0.01)*0.17)*0.55;
+        const scoreA=Math.abs(a.x-targetA)+(a.y<current.y?0.35:0)+terrainNoise(a.x,a.y,seed+7)*0.02;
+        const scoreB=Math.abs(b.x-targetB)+(b.y<current.y?0.35:0)+terrainNoise(b.x,b.y,seed+7)*0.02;
+        return scoreA-scoreB;
+      });
+      for(const next of candidates){parent.set(keyOf(next),keyOf(current));queue.push(next);}
+    }
+    if(parent.has(keyOf(goal))){
+      for(let key=keyOf(goal);key;key=parent.get(key)){
+        const [x,y]=key.split(',').map(Number);riverPathCells.push({x,y});
+      }
+      riverPathCells.reverse();
+    }
+  }
+  const riverIndexByCoord=new Map(riverPathCells.map((p,index)=>[`${p.x},${p.y}`,index]));
+  const riverCrossings=new Set(riverPathCells.length>6?[Math.floor((riverPathCells.length-1)/3),Math.floor((riverPathCells.length-1)*2/3)]:[]);
   for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
-    let terrain=pickTerrain(x,y,width,height,11,terrainPreset);
+    let terrain=pickTerrain(x,y,width,height,seed,terrainPreset);
     const objectiveIndex=objCoords.findIndex(o=>o.x===x&&o.y===y);
     if(objectiveIndex>=0) terrain=objectiveIndex===0?'fort':objectiveIndex===1?'urban':'ruins';
     if(!terrainSet.has(terrain))terrain='plain';
     if ((y===0 || y===height-1)&&terrainSet.has('coast')) terrain='coast';
-    // A winding river corridor with a few crossings; only river tiles block normal movement.
-    const riverX=Math.floor(width*0.49 + Math.sin(y*0.53)*2.2);
-    const crossingRows=[Math.floor(height*0.32),Math.floor(height*0.68)];
-    if(terrainSet.has('river')&&x===riverX&&y>1&&y<height-2&&!objCoords.some(o=>o.x===x&&o.y===y))terrain='river';
-    if(terrainSet.has('river')&&x===riverX&&crossingRows.includes(y))terrain=terrainSet.has('road')?'road':'plain';
-    tiles.push({x,y,terrain,elevation:TERRAIN[terrain].height,objective:objectiveIndex>=0?OBJECTIVE_NAMES[objectiveIndex]:null,owner:null});
+    let watercourse=false;
+    const riverIndex=riverIndexByCoord.get(`${x},${y}`);
+    if(riverIndex!==undefined&&terrainSet.has('river')){
+      if(riverCrossings.has(riverIndex)){terrain=terrainSet.has('road')?'road':'plain';watercourse=true;}
+      else terrain='river';
+    }
+    tiles.push({x,y,terrain,elevation:terrainElevation(terrain,x,y,width,height,seed),watercourse,objective:objectiveIndex>=0?OBJECTIVE_NAMES[objectiveIndex]:null,owner:null});
   }
   // Keep deployment hexes clear and dry.
   const starts=[
@@ -88,13 +125,13 @@ export function createInitialState(playerNames=['로마 군단','그리스 연�
     {x:width-2,y:Math.floor(height*0.50)}, {x:width-3,y:Math.floor(height*0.50)},
     {x:width-3,y:Math.floor(height*0.50)+1}, {x:width-2,y:Math.floor(height*0.50)-1}, {x:width-4,y:Math.floor(height*0.50)-1}
   ];
-  for(const p of starts){const t=tiles[p.y*width+p.x];if(t)t.terrain='plain';}
+  for(const p of starts){const t=tiles[p.y*width+p.x];if(t){t.terrain='plain';t.elevation=terrainElevation('plain',p.x,p.y,width,height,seed);}}
   // Include each terrain type the player selected at least once. Plain remains the required deployment surface.
   for(const terrain of terrainTypes){
     if(tiles.some(t=>t.terrain===terrain))continue;
     const reserved=new Set([...starts.map(p=>`${p.x},${p.y}`),...objCoords.map(p=>`${p.x},${p.y}`)]);
     const candidates=tiles.filter(t=>t.terrain==='plain'&&!reserved.has(`${t.x},${t.y}`));
-    if(candidates.length){const target=candidates[(terrain.length*7+width+height)%candidates.length];target.terrain=terrain;target.elevation=TERRAIN[terrain].height;}
+    if(candidates.length){const target=candidates[(terrain.length*7+width+height)%candidates.length];target.terrain=terrain;target.elevation=terrainElevation(terrain,target.x,target.y,width,height,seed);}
   }
 
   const players=[
@@ -121,7 +158,7 @@ export function createInitialState(playerNames=['로마 군단','그리스 연�
   const initial=[0,1].map(o=>{const c=units.filter(u=>u.owner===o&&u.type!=='hq');return {units:c.length,maxHp:c.reduce((n,u)=>n+u.maxHp,0)};});
   return {
     version:3,era:'ANCIENT_MEDITERRANEAN',turn:1,activePlayer:0,phase:'active',winner:null,winReason:null,
-    players,map:{width,height,layout:'flat-top-odd-q',terrainPreset,terrainTypes,tiles},units,generals,nextUnitNumber:11,
+    players,map:{width,height,layout:'flat-top-odd-q',terrainPreset,terrainTypes,seed,tiles},units,generals,nextUnitNumber:11,
     lastEffect:null,turnLimit:MAX_TURNS,initial,
     log:[
       {turn:1,player:0,text:'로마군이 전열을 정비했습니다. 육각 지형을 활용해 전략 거점을 확보하십시오.'},
@@ -264,13 +301,12 @@ function unitGeneralModifiers(state,unit){
   const general=getGeneral(state,unit.generalId);
   return general?.passiveSkills?.reduce((m,p)=>{for(const[k,v]of Object.entries(p.modifiers||{}))m[k]=(m[k]||0)+v;return m;},{})||{};
 }
-function terrainAttackModifier(unit,tile){
-  if(unit.type==='lightInfantry'&&tile?.terrain==='mountain')return 0.30;
+export function terrainAttackModifier(unit,tile){
   if(unit.type==='lightArcher'&&tile?.terrain==='mountain')return 0.30;
   return 0;
 }
-function terrainDefenseModifier(unit,tile){
-  if(['lightInfantry','lightArcher'].includes(unit.type)&&tile?.terrain==='forest')return 0.10;
+export function terrainDefenseModifier(unit,tile){
+  if(unit.type==='lightArcher'&&tile?.terrain==='forest')return 0.10;
   return 0;
 }
 function pushUnit(state,from,toUnit) {
