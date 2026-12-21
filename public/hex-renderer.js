@@ -53,7 +53,7 @@ export class HexBattlefield {
     this.gl=this.glCanvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'})||this.glCanvas.getContext('experimental-webgl');
     if(!this.gl)throw new Error('이 PC에서 WebGL을 사용할 수 없습니다.');
     this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime')};
-    this.buffer=this.gl.createBuffer();this.vertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
+    this.buffer=this.gl.createBuffer();this.vertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceSignature='';this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
   }
   async loadAssets(){
     const names=['Roman_Legionary.glb','Greek_Hoplite.glb','Greek_Commander.glb','Roman_Centurion.glb','Roman_Standard_Bearer.glb','Greek_Archer.glb','Roman_Archer.glb','Roman_Catapult.glb','Roman_Ballista.glb','Greek_Temple.glb','Roman_Fort_Gate.glb','Army_Tent.glb','Tree_and_Rocks.glb','Battering_Ram.glb','Siege_Tower.glb'];
@@ -317,23 +317,27 @@ export class HexBattlefield {
   buildGeometry(){
     const out=[];this.projected=[];const{width,tiles}=this.state.map;
     this.tileByCoord=new Map(tiles.map(tile=>[tile.x+','+tile.y,tile]));
-    this.surfaceField=createTerrainField(tiles,this.radius,(x,y)=>this.hexCenter(x,y),palette);
-    this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.cornerHeightMap=new Map();
-    for(const tile of tiles){
-      const center=this.hexCenter(tile.x,tile.y),centerSample=this.surfaceField.sample(center.x,center.z);
-      this.surfaceCenterHeightMap.set(tile.y*width+tile.x,centerSample.height);
-      for(let i=0;i<6;i++){
-        const angle=i*Math.PI/3,vx=center.x+Math.cos(angle)*this.radius,vz=center.z+Math.sin(angle)*this.radius;
-        this.cornerHeightMap.set(terrainVertexKey(vx,vz),this.surfaceField.sample(vx,vz).height);
+    const terrainSignature=tiles.map(tile=>tile.terrain+':'+getTileElevation(tile).toFixed(3)+':'+(tile.watercourse?1:0)).join(',');
+    if(terrainSignature!==this.surfaceSignature){
+      this.surfaceField=createTerrainField(tiles,this.radius,(x,y)=>this.hexCenter(x,y),palette);
+      this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.cornerHeightMap=new Map();
+      for(const tile of tiles){
+        const center=this.hexCenter(tile.x,tile.y),centerSample=this.surfaceField.sample(center.x,center.z);
+        this.surfaceCenterHeightMap.set(tile.y*width+tile.x,centerSample.height);
+        for(let i=0;i<6;i++){
+          const angle=i*Math.PI/3,vx=center.x+Math.cos(angle)*this.radius,vz=center.z+Math.sin(angle)*this.radius;
+          this.cornerHeightMap.set(terrainVertexKey(vx,vz),this.surfaceField.sample(vx,vz).height);
+        }
       }
+      this.riverSegments=buildRiverSegments(tiles,getHexNeighbors,(x,y)=>this.hexCenter(x,y));
+      this.hasWater=tiles.some(tile=>tile.terrain==='river'||tile.terrain==='lake'||tile.watercourse===true);
+      this.surfaceSignature=terrainSignature;
     }
     for(const tile of tiles){
       const center=this.hexCenter(tile.x,tile.y),corners=[];
       for(let i=0;i<6;i++){const angle=i*Math.PI/3,vx=center.x+Math.cos(angle)*this.radius,vz=center.z+Math.sin(angle)*this.radius;corners.push(this.cornerHeightMap.get(terrainVertexKey(vx,vz))??this.surfaceField.sample(vx,vz).height);}
       const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation,corners);
     }
-    this.riverSegments=buildRiverSegments(tiles,getHexNeighbors,(x,y)=>this.hexCenter(x,y));
-    this.hasWater=tiles.some(tile=>tile.terrain==='river'||tile.terrain==='lake'||tile.watercourse===true);
     this.addWaterNetwork(out);
     for(const unit of this.state.units)this.addUnit(out,unit);
     const data=new Float32Array(out);const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);this.vertexCount=out.length/9;
