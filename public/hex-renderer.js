@@ -34,7 +34,7 @@ async function loadGlb(url){
 
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 function createProgram(gl){
-  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=aWater;vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=aPosition;vWater=aWater;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
+  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform mediump float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=aWater;vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=aPosition;vWater=aWater;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
   const fs=`precision mediump float;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -44,7 +44,7 @@ varying float vFog;
 varying float vWater;
 uniform vec3 uLight;
 uniform vec3 uFogColor;
-uniform float uTime;
+uniform mediump float uTime;
 uniform sampler2D uAlbedoAtlas;
 uniform sampler2D uNormalAtlas;
 uniform sampler2D uMaterialAtlas;

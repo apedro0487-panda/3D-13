@@ -51,6 +51,12 @@ const rendererSource=await readFile(new URL('../public/hex-renderer.js',import.m
 const fragmentStart=rendererSource.indexOf('const fs=`');
 const fragmentEnd=rendererSource.indexOf('`;\n  const p=gl.createProgram',fragmentStart);
 const fragmentShader=fragmentStart>=0&&fragmentEnd>fragmentStart?rendererSource.slice(fragmentStart+10,fragmentEnd):'';
+const vertexStart=rendererSource.indexOf('const vs=`');
+const vertexEnd=rendererSource.indexOf('`;
+  const fs=',vertexStart);
+const vertexShader=vertexStart>=0&&vertexEnd>vertexStart?rendererSource.slice(vertexStart+10,vertexEnd):'';
+assert.ok(vertexShader.includes('uniform mediump float uTime;'),'vertex shader uTime precision must match fragment shader');
+assert.ok(fragmentShader.includes('uniform mediump float uTime;'),'fragment shader uTime precision must match vertex shader');
 assert.ok(rendererSource.includes('attribute vec3 aBiome'),'vertex shader must expose biome masks');
 assert.ok(rendererSource.includes('biome=[-1,-1,-1]'),'non-terrain meshes must carry a sentinel biome');
 assert.ok(fragmentShader.includes('step(0.0,vBiome.r)'),'PBR terrain materials must be gated away from units and structures');
