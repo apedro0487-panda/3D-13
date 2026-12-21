@@ -42,10 +42,10 @@ assert.ok(TERRAIN_BIOMES.coast[2]>TERRAIN_BIOMES.forest[2],'coasts must carry a 
 const singleTileField=terrain=>createTerrainField([{x:0,y:0,terrain,elevation:TERRAIN[terrain].height}],radius,centerAt,colors);
 const reliefSamples=[[-1.2,-1.0],[-.4,-1.25],[.5,-1.0],[1.2,-.25],[.8,.85],[-.25,1.2],[-1.0,.55],[.15,.1]];
 const elevationSpan=field=>{const values=reliefSamples.map(([x,z])=>field.sample(x,z).height);return Math.max(...values)-Math.min(...values);};
-const mountainField=singleTileField('mountain'),plainField=singleTileField('plain');
+const mountainField=singleTileField('mountain'),sameMountainField=singleTileField('mountain'),plainField=singleTileField('plain');
 assert.ok(elevationSpan(mountainField)>0.12,'mountain ground must have visible continuous ridge and valley relief');
 assert.ok(elevationSpan(mountainField)>elevationSpan(plainField)+0.06,'mountain relief must be stronger than the surrounding plain');
-for(const [x,z] of reliefSamples)assert.equal(mountainField.sample(x,z).height,mountainField.sample(x,z).height,'terrain relief must be deterministic');
+for(const [x,z] of reliefSamples)assert.equal(mountainField.sample(x,z).height,sameMountainField.sample(x,z).height,'terrain relief must be deterministic across repeated field generation');
 const isolated=createTerrainField([
   {x:0,y:0,terrain:'plain',elevation:0},
   {x:10,y:0,terrain:'mountain',elevation:1.5},
@@ -74,7 +74,8 @@ assert.ok(rendererSource.includes('const GENERAL_SIZE_MULTIPLIER=1.5;'),'attache
 assert.ok(rendererSource.includes('TROOP_MODEL_SCALE*GENERAL_SIZE_MULTIPLIER*troopHeight/(commanderHeight*heightVariant)'),'general scaling must normalize source GLB heights');
 assert.ok(rendererSource.includes('float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));'),'forest foliage must receive a wind animation tag');
 assert.ok(rendererSource.includes('float troop=step(1.5,aWater);'),'troop vertices must receive an idle animation tag');
-assert.ok(rendererSource.includes('this.hasWind=tiles.some(tile=>tile.terrain===\\'forest\\')'),'forest maps must activate the wind animation loop');
+assert.ok(rendererSource.includes('addTriangle(out,a,b,c,color,water=null'),'default triangle emission must inherit the active troop motion tag');
+assert.ok(rendererSource.includes("this.hasWind=tiles.some(tile=>tile.terrain==='forest')"),'forest maps must activate the wind animation loop');
 assert.ok(rendererSource.includes('this.addEllipsoid(out,'),'forest dressing must include rounded Mediterranean canopy meshes');
 assert.ok(rendererSource.includes('foamPoint=(x,z)=>'),'river segments must include foam-edge geometry');
 

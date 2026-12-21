@@ -221,7 +221,7 @@ export class HexBattlefield {
     const projection=mat4Ortho(-this.viewHalfHeight*aspect,this.viewHalfHeight*aspect,-this.viewHalfHeight,this.viewHalfHeight,0.1,500);
     this.matrix=mat4Mul(projection,view);
   }
-  addTriangle(out,a,b,c,color,water=false,biome=[-1,-1,-1]){
+  addTriangle(out,a,b,c,color,water=null,biome=[-1,-1,-1]){
     const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ac=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     let n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],l=Math.hypot(...n)||1;n=n.map(v=>v/l);
     const surfaceTag=water===null?(this.currentSurfaceTag??0):(typeof water==='number'?water:water?1:0);for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],biome[0],biome[1],biome[2],surfaceTag);
@@ -277,7 +277,7 @@ export class HexBattlefield {
       const angle=blade/3*TAU+stableNoise(seed,blade,31)*0.55;
       const x=cx+Math.cos(angle)*0.035*scale,z=cz+Math.sin(angle)*0.035*scale;
       const lean=0.035*scale*(stableNoise(seed,blade,32)-0.5);
-      this.addCone(out,x+lean,cy,z-lean,0.025*scale,0.13*scale+stableNoise(seed,blade,33)*0.07*scale,greens[blade],[4][0],-1);
+      this.addCone(out,x+lean,cy,z-lean,0.025*scale,0.13*scale+stableNoise(seed,blade,33)*0.07*scale,greens[blade],4,-1);
     }
   }
   addContinuousTerrainMesh(out){
@@ -442,7 +442,8 @@ export class HexBattlefield {
       const isRoman=general.faction==='ROM';
       const preferred=general.modelKey==='roman-standard'?'Roman_Standard_Bearer.glb':general.modelKey==='greek-hoplit'?'Greek_Hoplite.glb':isRoman?'Roman_Centurion.glb':'Greek_Commander.glb';
       const gModel=this.models[preferred]||this.models[isRoman?'Roman_Centurion.glb':'Greek_Commander.glb'];
-      const troopHeight=this.templateHeight(template),commanderHeight=this.templateHeight(gModel),heightVariant=general.modelVariation?.height||1;
+      const troopReference=template||this.models[unit.owner===0?'Roman_Legionary.glb':'Greek_Hoplite.glb'];
+      const troopHeight=this.templateHeight(troopReference),commanderHeight=this.templateHeight(gModel),heightVariant=general.modelVariation?.height||1;
       const gx=c.x+(unit.owner===0?-.76:.76),gz=c.z-.82,seed=general.appearanceSeed||1,scale=TROOP_MODEL_SCALE*GENERAL_SIZE_MULTIPLIER*troopHeight/(commanderHeight*heightVariant);
       const tint=isRoman?[1,.83,.75]:[.78,.86,1];
       this.addTemplate(out,gModel,gx,h,gz,scale,unit.owner===0?0:Math.PI,tint,general);
