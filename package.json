@@ -7,7 +7,7 @@
   "description": "Offline desktop 3D hex turn-based strategy game: Rome vs Greece.",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node tests/smoke-test.mjs && node tests/stage1-regression-test.mjs && node tests/asset-integrity-test.mjs",
+    "test": "node tests/smoke-test.mjs && node tests/terrain-surface-test.mjs && node tests/stage1-regression-test.mjs && node tests/asset-integrity-test.mjs",
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis portable"
   },

@@ -76,25 +76,47 @@ export function createInitialState(playerNames=['로마 군단','그리스 연�
     {x:Math.round(width*0.75),y:Math.round(height*0.78)}
   ];
   const tiles=[];
-  const riverXByRow=[];
-  let previousRiverX=Math.max(1,Math.min(width-2,Math.round(width*0.49)));
-  for(let row=0;row<height;row++){
-    const target=Math.round(width*0.49+Math.sin((row+seed*0.03)*0.43)*2.1+Math.sin((row+seed*0.01)*0.17)*0.65);
-    previousRiverX=Math.max(1,Math.min(width-2,Math.max(previousRiverX-1,Math.min(previousRiverX+1,target))));
-    riverXByRow.push(previousRiverX);
+  const riverPathCells=[];
+  if(terrainSet.has('river')){
+    const start={x:Math.max(1,Math.min(width-2,Math.round(width*0.49))),y:1};
+    const goal={x:Math.max(1,Math.min(width-2,Math.round(width*0.51+Math.sin(seed*0.19)*1.4))),y:height-2};
+    const keyOf=p=>`${p.x},${p.y}`;
+    const blocked=new Set(objCoords.map(keyOf)),queue=[start],parent=new Map([[keyOf(start),null]]);
+    for(let cursor=0;cursor<queue.length&&!parent.has(keyOf(goal));cursor++){
+      const current=queue[cursor];
+      const candidates=getHexNeighbors(current.x,current.y)
+        .filter(p=>p.x>0&&p.x<width-1&&p.y>0&&p.y<height-1&&!blocked.has(keyOf(p))&&!parent.has(keyOf(p)));
+      candidates.sort((a,b)=>{
+        const targetA=width*0.49+Math.sin((a.y+seed*0.03)*0.43)*1.75+Math.sin((a.y+seed*0.01)*0.17)*0.55;
+        const targetB=width*0.49+Math.sin((b.y+seed*0.03)*0.43)*1.75+Math.sin((b.y+seed*0.01)*0.17)*0.55;
+        const scoreA=Math.abs(a.x-targetA)+(a.y<current.y?0.35:0)+terrainNoise(a.x,a.y,seed+7)*0.02;
+        const scoreB=Math.abs(b.x-targetB)+(b.y<current.y?0.35:0)+terrainNoise(b.x,b.y,seed+7)*0.02;
+        return scoreA-scoreB;
+      });
+      for(const next of candidates){parent.set(keyOf(next),keyOf(current));queue.push(next);}
+    }
+    if(parent.has(keyOf(goal))){
+      for(let key=keyOf(goal);key;key=parent.get(key)){
+        const [x,y]=key.split(',').map(Number);riverPathCells.push({x,y});
+      }
+      riverPathCells.reverse();
+    }
   }
+  const riverIndexByCoord=new Map(riverPathCells.map((p,index)=>[`${p.x},${p.y}`,index]));
+  const riverCrossings=new Set(riverPathCells.length>6?[Math.floor((riverPathCells.length-1)/3),Math.floor((riverPathCells.length-1)*2/3)]:[]);
   for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
     let terrain=pickTerrain(x,y,width,height,seed,terrainPreset);
     const objectiveIndex=objCoords.findIndex(o=>o.x===x&&o.y===y);
     if(objectiveIndex>=0) terrain=objectiveIndex===0?'fort':objectiveIndex===1?'urban':'ruins';
     if(!terrainSet.has(terrain))terrain='plain';
     if ((y===0 || y===height-1)&&terrainSet.has('coast')) terrain='coast';
-    // A winding river corridor with a few crossings; only river tiles block normal movement.
-    const riverX=riverXByRow[y];
-    const crossingRows=[Math.floor(height*0.32),Math.floor(height*0.68)];
-    if(terrainSet.has('river')&&x===riverX&&y>1&&y<height-2&&!objCoords.some(o=>o.x===x&&o.y===y))terrain='river';
-    if(terrainSet.has('river')&&x===riverX&&crossingRows.includes(y))terrain=terrainSet.has('road')?'road':'plain';
-    tiles.push({x,y,terrain,elevation:terrainElevation(terrain,x,y,width,height,seed),objective:objectiveIndex>=0?OBJECTIVE_NAMES[objectiveIndex]:null,owner:null});
+    let watercourse=false;
+    const riverIndex=riverIndexByCoord.get(`${x},${y}`);
+    if(riverIndex!==undefined&&terrainSet.has('river')){
+      if(riverCrossings.has(riverIndex)){terrain=terrainSet.has('road')?'road':'plain';watercourse=true;}
+      else terrain='river';
+    }
+    tiles.push({x,y,terrain,elevation:terrainElevation(terrain,x,y,width,height,seed),watercourse,objective:objectiveIndex>=0?OBJECTIVE_NAMES[objectiveIndex]:null,owner:null});
   }
   // Keep deployment hexes clear and dry.
   const starts=[
