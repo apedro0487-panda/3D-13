@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101a20" />
+  <meta name="description" content="ANCIENT EMPIRE: DOMINION — 고대 지중해 문명 기반 브라우저 전략 게임." />
+  <title>ANCIENT EMPIRE: DOMINION</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+
+  <main id="mainMenu" class="main-menu screen">
+    <header class="menu-topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark"><span></span><span></span><span></span></div>
+        <div><div class="brand-name">ANCIENT EMPIRE</div><div class="brand-sub">AGE OF KINGS · TACTICAL WARFARE</div></div>
+      </div>
+      <div class="topbar-status"><i class="status-dot"></i> THE ANCIENT WORLD AWAITS</div>
+    </header>
+
+    <section class="hero-section">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> ANCIENT MEDITERRANEAN · CAMPAIGN I</div>
+        <h1>ANCIENT<span>:</span><br><em>EMPIRE</em></h1>
+        <p class="hero-lead">왕국의 군세를 이끌고 성채와 신전을 정복하십시오.<br>전술과 지략으로 고대 세계의 패권을 차지하십시오.</p>
+        <div class="hero-actions">
+          <button id="singleBtn" class="btn btn-primary"><span class="btn-icon">▶</span> 제국 정복 시작 <span class="btn-arrow">↗</span></button>
+          <button id="multiBtn" class="btn btn-outline"><span class="btn-icon">◎</span> 로컬 네트워크 대전</button>
+        </div>
+        <div class="map-size-row"><label for="mapSizeSelect">전장 크기</label><select id="mapSizeSelect"><option value="small">소형 · 16 × 12</option><option value="standard" selected>표준 · 20 × 14</option><option value="large">대형 · 24 × 18</option><option value="huge">초대형 · 30 × 22</option></select><small>시작 전에 선택</small><label for="terrainPresetSelect">지형</label><select id="terrainPresetSelect"><option value="balanced">균형 전장</option><option value="woodland">숲과 언덕</option><option value="highlands">산악 지대</option><option value="riverlands">강과 호수</option><option value="coastlands">해안과 사막</option></select></div>
+        <details class="terrain-select-details"><summary>포함할 지형 직접 선택 <small>기본 설정: 12종 전체</small></summary><div class="terrain-select-grid">
+          <label><input type="checkbox" data-terrain-option value="plain" checked disabled><span>평원 · 필수</span></label>
+          <label><input type="checkbox" data-terrain-option value="forest" checked><span>숲</span></label>
+          <label><input type="checkbox" data-terrain-option value="hill" checked><span>언덕</span></label>
+          <label><input type="checkbox" data-terrain-option value="mountain" checked><span>산악</span></label>
+          <label><input type="checkbox" data-terrain-option value="river" checked><span>강</span></label>
+          <label><input type="checkbox" data-terrain-option value="lake" checked><span>호수</span></label>
+          <label><input type="checkbox" data-terrain-option value="coast" checked><span>해안</span></label>
+          <label><input type="checkbox" data-terrain-option value="desert" checked><span>사막</span></label>
+          <label><input type="checkbox" data-terrain-option value="road" checked><span>고대 도로</span></label>
+          <label><input type="checkbox" data-terrain-option value="urban" checked><span>도시</span></label>
+          <label><input type="checkbox" data-terrain-option value="fort" checked><span>요새</span></label>
+          <label><input type="checkbox" data-terrain-option value="ruins" checked><span>폐허</span></label>
+        </div></details>
+        <div class="hero-meta">
+          <div><span class="meta-label">전투 방식</span><strong>TURN-BASED HEX WARFARE</strong></div>
+          <div><span class="meta-label">전장 규모</span><strong>USER SELECTABLE HEX MAP</strong></div>
+          <div><span class="meta-label">문명 대결</span><strong>ROME VS GREECE</strong></div>
+        </div>
+      </div>
+      <div class="hero-visual" aria-label="전술 지도 일러스트">
+        <div class="radar-ring ring-a"></div><div class="radar-ring ring-b"></div><div class="radar-ring ring-c"></div>
+        <div class="map-orbit orbit-a"></div><div class="map-orbit orbit-b"></div>
+        <div class="visual-grid"></div>
+        <div class="terrain-mass mass-a"></div><div class="terrain-mass mass-b"></div><div class="terrain-mass mass-c"></div>
+        <div class="route route-a"></div><div class="route route-b"></div>
+        <div class="map-marker marker-a"><b>ROMA</b><i></i></div>
+        <div class="map-marker marker-b"><b>HELLAS</b><i></i></div>
+        <div class="map-marker marker-c"><b>ANCIENT TEMPLE</b><i></i></div>
+        <div class="coordinate coordinate-one">48° 12' N<br>16° 22' E</div>
+        <div class="coordinate coordinate-two">SECTOR 07 / GRID K-4</div>
+        <div class="visual-caption"><span class="caption-pulse"></span> THE BATTLE FOR THE ANCIENT WORLD <small>CAMPAIGN MAP · 264 BC</small></div>
+        <div class="compass">N<span>▲</span><div></div><small>S</small></div>
+      </div>
+    </section>
+
+    <section class="briefing-strip">
+      <div class="briefing-heading"><span>WAR COUNCIL</span><b>전략 전쟁의 원칙</b></div>
+      <article><span class="brief-number">01</span><div><b>성채와 신전 점령</b><p>전략 거점을 차지해 매 턴 금화와 보급을 얻고, 25회전 우세 판정에서 유리해지십시오.</p></div></article>
+      <article><span class="brief-number">02</span><div><b>군단 편성</b><p>군단병, 호플리테스, 펠타스트, 기병과 투석기를 지휘하십시오.</p></div></article>
+      <article><span class="brief-number">03</span><div><b>왕국 통일</b><p>적 주력 부대를 전멸시키거나 적 수도 지휘부(주력 성)를 파괴하면 승리합니다. 25회전까지 결판이 나지 않으면 전술적 우세로 판정합니다.</p></div></article>
+    </section>
+    <footer class="menu-footer"><span>ANCIENT EMPIRE: DOMINION <i>© 2026</i></span><span>FORTUNE FAVORS THE BOLD</span><span>BUILD 3.0 / OFFLINE 3D HEX</span></footer>
+  </main>
+
+  <section id="gameScreen" class="game-screen screen hidden">
+    <header class="game-topbar">
+      <button id="backToMenu" class="mini-brand" title="메인 메뉴"><span class="mini-mark">AE</span><span>ANCIENT EMPIRE <small>DOMINION</small></span></button>
+      <div class="operation-title"><span>CAMPAIGN</span><strong>SIEGE OF THE THREE CITIES</strong></div>
+      <div class="turn-indicator"><span class="live-dot"></span><span id="turnLabel">TURN 01</span><b id="phaseLabel">ROMAN LEGION</b></div>
+      <div class="topbar-right"><span id="connectionLabel" class="connection-label">LOCAL SIMULATION</span><button id="endTurnTop" class="btn btn-top">진군 종료 <span>→</span></button></div>
+    </header>
+
+    <div class="game-shell">
+      <div class="command-hud">
+        <div class="hud-faction"><span class="faction-emblem blue-emblem">R</span><div><small>ROMAN REPUBLIC</small><strong id="blueName">ROMAN LEGION</strong></div></div>
+        <div class="hud-stat"><small>왕국 금화</small><strong><span class="credit-symbol">◆</span><b id="blueCredits">8</b></strong></div>
+        <div class="hud-stat"><small>점령 거점</small><strong><b id="blueObjectives">0</b><span class="stat-unit">/ 3</span></strong></div>
+        <div class="hud-separator"></div>
+        <div class="hud-stat enemy-stat"><small>적 금화</small><strong><span class="credit-symbol red-credit">◆</span><b id="redCredits">8</b></strong></div>
+        <div class="hud-stat enemy-stat"><small>적 점령 거점</small><strong><b id="redObjectives">0</b><span class="stat-unit">/ 3</span></strong></div>
+        <div class="hud-faction enemy-faction"><span class="faction-emblem red-emblem">G</span><div><small>HELLENIC LEAGUE</small><strong id="redName">GREEK ALLIANCE</strong></div></div>
+      </div>
+
+      <div class="battle-layout">
+        <section class="map-panel panel">
+          <div class="panel-heading map-heading">
+            <div><span class="section-kicker">MEDITERRANEAN THEATER / HEX CAMPAIGN MAP</span><h2>고대 전장 지도 <small>3D HEX BATTLEFIELD</small></h2></div>
+            <div class="map-heading-right"><span id="mapDimensions" class="map-coord">20 × 14 HEXES</span><span id="zoomLabel" class="zoom-label">100%</span></div>
+          </div>
+          <div class="map-toolbar"><div class="map-legend"><span><i class="legend-dot blue"></i> 로마군</span><span><i class="legend-dot red"></i> 그리스군</span><span><i class="legend-dot relay"></i> 전략 거점</span><span><i class="legend-dot move"></i> 이동 가능</span><span><i class="legend-dot attack"></i> 공격 가능</span></div><div class="terrain-key">지형 비용 <b>평원 1 · 숲/언덕 2 · 산 3 · 강/호수 통과 불가</b></div><button id="mapResetBtn" class="map-reset-btn" type="button">전체 지도 보기</button></div>
+          <div class="map-frame"><div id="battleMap" class="battle-map hex-map" aria-label="3D 육각형 전술 지도"></div><div class="map-frame-corner corner-tl"></div><div class="map-frame-corner corner-br"></div></div>
+          <div class="map-footer"><span><i class="footer-crosshair">⌖</i> ANCIENT CARTOGRAPHY</span><span id="mapHint">아군 부대를 선택해 이동하거나 적을 공격하십시오.</span><span>SCOUTS REPORT VISIBLE TERRAIN</span></div>
+        </section>
+
+        <aside class="command-panel">
+          <section class="panel selected-panel">
+            <div class="panel-heading compact-heading"><div><span class="section-kicker">WARRIOR STATUS / DETAIL</span><h2>선택 부대 <small>UNIT INFO</small></h2></div><span id="selectedBadge" class="status-chip">STANDBY</span></div>
+            <div id="detail3d" class="detail3d hidden"></div>
+            <div id="selectedInfo" class="selected-info empty-selection"><div class="empty-crosshair">⌖</div><b>부대를 선택하지 않았습니다</b><p>전장에서 아군 부대를 선택하십시오.</p></div>
+            <div id="commanderPanel" class="commander-panel hidden">
+              <div class="commander-heading"><b>장군 지휘 / COMMANDER</b><span id="commanderName">미배치</span></div>
+              <div id="commanderSkill" class="commander-skill"></div>
+              <div class="rage-row"><span>분노 게이지</span><b id="rageValue">0 / 100</b></div><div class="rage-track"><span id="rageFill"></span></div>
+              <div id="passiveSkills" class="passive-skills"></div>
+              <div class="general-assign-row"><select id="generalAssignSelect" aria-label="장군 선택"></select><button id="assignGeneralBtn" type="button">장군 배치</button></div>
+            </div>
+            <div id="unitActions" class="unit-actions hidden"><div class="unit-action-hint" id="unitActionHint"></div><div class="action-state-row"><span id="moveState">MOVE — READY</span><span id="attackState">ATTACK — READY</span></div><button id="specialBtn" class="special-btn" type="button" disabled>장군·병종 연계 특기</button></div>
+          </section>
+
+          <section class="panel recruit-panel" hidden style="display:none">
+            <div class="panel-heading compact-heading"><div><span class="section-kicker">ROYAL MUSTER / RECRUIT</span><h2>병력 모집 <small>ARMY RECRUITMENT</small></h2></div><span class="supply-tag">CAMP</span></div>
+            <div class="recruit-grid">
+              <button class="recruit-btn" data-recruit="lightInfantry"><span class="recruit-icon infantry-icon">LI</span><span class="recruit-copy"><b>경보병</b><small>LIGHT INFANTRY</small></span><span class="recruit-cost">◆ 4</span></button>
+              <button class="recruit-btn" data-recruit="lightArcher"><span class="recruit-icon artillery-icon">LA</span><span class="recruit-copy"><b>경궁병</b><small>LIGHT ARCHER</small></span><span class="recruit-cost">◆ 5</span></button>
+              <button class="recruit-btn" data-recruit="heavyInfantry"><span class="recruit-icon tank-icon">HI</span><span class="recruit-copy"><b>중보병</b><small>HEAVY INFANTRY</small></span><span class="recruit-cost">◆ 7</span></button>
+              <button class="recruit-btn" data-recruit="spearmen"><span class="recruit-icon infantry-icon">SP</span><span class="recruit-copy"><b>창병</b><small>SPEARMEN</small></span><span class="recruit-cost">◆ 5</span></button>
+              <button class="recruit-btn" data-recruit="skirmisher"><span class="recruit-icon recon-icon">SK</span><span class="recruit-copy"><b>유격대</b><small>SKIRMISHER</small></span><span class="recruit-cost">◆ 4</span></button>
+              <button class="recruit-btn" data-recruit="lightCavalry"><span class="recruit-icon recon-icon">LC</span><span class="recruit-copy"><b>경기병</b><small>LIGHT CAVALRY</small></span><span class="recruit-cost">◆ 7</span></button>
+              <button class="recruit-btn" data-recruit="heavyCavalry"><span class="recruit-icon tank-icon">HC</span><span class="recruit-copy"><b>중기병</b><small>HEAVY CAVALRY</small></span><span class="recruit-cost">◆ 9</span></button>
+              <button class="recruit-btn" data-recruit="royalGuard"><span class="recruit-icon infantry-icon">RG</span><span class="recruit-copy"><b>왕실 부대</b><small>ROYAL GUARD</small></span><span class="recruit-cost">◆ 8</span></button>
+              <button class="recruit-btn" data-recruit="healer"><span class="recruit-icon recon-icon">MD</span><span class="recruit-copy"><b>화식병</b><small>FIELD MEDIC</small></span><span class="recruit-cost">◆ 6</span></button>
+              <button class="recruit-btn" data-recruit="special"><span class="recruit-icon artillery-icon">EL</span><span class="recruit-copy"><b>별군</b><small>ELITE / SIEGE</small></span><span class="recruit-cost">◆ 10</span></button>
+            </div>
+            <p class="recruit-note">수도 지휘부 인접 육각형에 모집합니다. 부대마다 장군 한 명을 배치할 수 있습니다. 별군은 공성 장비를 운용합니다.</p>
+          </section>
+
+          <section class="panel log-panel">
+            <div class="panel-heading compact-heading"><div><span class="section-kicker">ROYAL CHRONICLE / DISPATCHES</span><h2>전쟁 연대기 <small>WAR CHRONICLE</small></h2></div><span class="log-live"><i></i> LIVE</span></div>
+            <div id="missionLog" class="mission-log"></div>
+          </section>
+
+          <div class="bottom-actions"><button id="endTurnBtn" class="btn btn-primary end-turn-btn">진군 종료 <span>→</span></button><button id="helpBtn" class="help-btn" title="게임 규칙">?</button></div>
+        </aside>
+      </div>
+      <footer class="game-footer"><span>ANCIENT EMPIRE / ROYAL WAR COUNCIL</span><span id="footerMode">SINGLE PLAYER / AI COMMAND</span><span>SECURE CHANNEL · ACTIVE</span></footer>
+    </div>
+  </section>
+
+  <div id="lobbyModal" class="modal-backdrop hidden">
+    <div class="modal-card lobby-card">
+      <button class="modal-close" data-close="lobbyModal">×</button>
+      <div class="modal-kicker">ANCIENT ALLIANCE NETWORK</div>
+      <h2>로컬 네트워크 대전 <span>CHOOSE SIDES</span></h2>
+      <p class="modal-description">인터넷 없이 같은 공유기 또는 로컬 네트워크(LAN)에 연결된 두 PC에서 전쟁 코드를 공유하십시오.</p>
+      <label class="field-label" for="playerName">왕국 또는 지휘관 이름</label>
+      <input id="playerName" class="text-field" maxlength="22" placeholder="예: 로마 집정관" value="로마 군단" />
+      <div class="lobby-actions"><button id="createRoomBtn" class="btn btn-primary">새 방 만들기 <span>↗</span></button><div class="or-divider"><span>OR</span></div><label class="field-label" for="serverAddress">호스트 주소 (참가자만 입력)</label><input id="serverAddress" class="text-field" placeholder="예: 192.168.1.25:4173" />
+      <label class="field-label" for="roomCode">참가 코드</label><div class="join-row"><input id="roomCode" class="text-field code-field" maxlength="6" placeholder="6자리 코드" /><button id="joinRoomBtn" class="btn btn-outline">참가</button></div></div>
+      <div id="lobbyMessage" class="lobby-message" aria-live="polite"></div>
+      <div id="waitingRoom" class="waiting-room hidden"><span class="waiting-pulse"></span><small>WAITING FOR AN OPPOSING KINGDOM</small><strong id="waitingCode">------</strong><p id="hostAddresses">이 PC의 LAN 주소를 확인 중입니다.</p><button id="copyCodeBtn" class="copy-code-btn">코드 복사</button><p>동맹 또는 적국 플레이어에게 위 코드를 공유하십시오.</p></div>
+      <div class="network-note"><i>ⓘ</i> 인터넷은 필요하지 않습니다. 같은 공유기 또는 유선 LAN에서 호스트의 IP 주소와 포트 4173으로 참가합니다. 운영체제 방화벽에서 로컬 연결을 허용해야 할 수 있습니다.</div>
+    </div>
+  </div>
+
+  <div id="helpModal" class="modal-backdrop hidden"><div class="modal-card help-card"><button class="modal-close" data-close="helpModal">×</button><div class="modal-kicker">ROYAL WAR MANUAL / HEX BATTLEFIELD</div><h2>전쟁 지침서 <span>FIELD GUIDE</span></h2><div class="manual-grid"><article><b>01 / 육각 이동</b><p>아군 부대를 선택하면 파란색 육각형이 이동 가능 범위, 붉은색 육각형이 공격 가능한 적을 표시합니다. 지형마다 이동 비용이 다릅니다.</p></article><article><b>02 / 부대 배치</b><p>한 육각형에는 한 부대만 배치됩니다. 장군은 독립 유닛이 아니라 부대에 배치되어 능력을 강화합니다.</p></article><article><b>03 / 체력과 분노</b><p>부대 위의 굵은 원형 게이지는 병력 체력, 바깥쪽 금색 원은 장군의 분노를 표시합니다. 피해를 받으면 전장 병사도 실제로 줄어듭니다.</p></article><article><b>04 / 연계 특기</b><p>장군의 분노가 가득 차면 장군의 고유 특기와 병종 특기가 함께 발동합니다. 장수마다 고유 특기와 네 가지 지속 특기가 있습니다.</p></article><article><b>05 / 지형과 거점</b><p>평원·숲·언덕·산·강·호수·해안·사막·도로·도시·요새·폐허가 등장합니다. 강과 호수는 일반 이동으로 통과할 수 없습니다.</p></article><article><b>06 / 오프라인 대전</b><p>싱글 플레이는 완전 오프라인으로 작동합니다. 멀티플레이는 인터넷이 아닌 같은 로컬 네트워크(LAN)에서 방 코드를 공유합니다.</p></article></div><button class="btn btn-primary modal-ok" data-close="helpModal">확인 <span>→</span></button></div></div>
+
+  <div id="resultModal" class="modal-backdrop hidden"><div class="modal-card result-card"><div class="result-kicker">THE FATE OF AN EMPIRE IS SEALED</div><div id="resultSeal" class="result-seal">VICTORY</div><h2 id="resultTitle">전쟁 승리</h2><p id="resultText"></p><button id="resultBackBtn" class="btn btn-primary">메인 메뉴로 <span>→</span></button></div></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

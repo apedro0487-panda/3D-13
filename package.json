@@ -1,0 +1,57 @@
+{
+  "name": "ancient-empire-dominion",
+  "version": "3.1.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "description": "Offline desktop 3D hex turn-based strategy game: Rome vs Greece.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/smoke-test.mjs && node tests/stage1-regression-test.mjs && node tests/asset-integrity-test.mjs",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win nsis portable"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.ancientempire.dominion",
+    "productName": "ANCIENT EMPIRE DOMINION",
+    "asar": true,
+    "files": [
+      "desktop/**/*",
+      "public/**/*",
+      "shared/**/*",
+      "docs/**/*",
+      "server.mjs",
+      "package.json",
+      "README_KO.md",
+      "GAME_DESIGN_KO.md",
+      "TECHNICAL_SPEC_KO.md",
+      "GENERAL_ROSTER_KO.md"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "ANCIENT_EMPIRE_DOMINION-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "ANCIENT_EMPIRE_DOMINION-${version}-portable.${ext}"
+    }
+  }
+}
