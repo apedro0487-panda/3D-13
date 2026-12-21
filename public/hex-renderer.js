@@ -389,7 +389,7 @@ export class HexBattlefield {
   buildGeometry(){
     this.projected=[];const{width,tiles}=this.state.map,gl=this.gl;
     this.tileByCoord=new Map(tiles.map(tile=>[tile.x+','+tile.y,tile]));
-    const terrainSignature=tiles.map(tile=>tile.terrain+':'+getTileElevation(tile).toFixed(3)+':'+(tile.watercourse?1:0)).join(',');
+    const terrainSignature=width+'x'+this.state.map.height+'|'+tiles.map(tile=>tile.terrain+':'+getTileElevation(tile).toFixed(3)+':'+(tile.watercourse?1:0)).join(',');
     if(terrainSignature!==this.surfaceSignature){
       this.surfaceField=createTerrainField(tiles,this.radius,(x,y)=>this.hexCenter(x,y),palette);
       this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.cornerHeightMap=new Map();
