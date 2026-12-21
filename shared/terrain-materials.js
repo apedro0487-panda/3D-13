@@ -51,7 +51,7 @@ export function createTerrainMaterialAtlases(tileSize=TERRAIN_MATERIAL_ATLAS_TIL
   for(let material=0;material<PRESETS.length;material++){
     const preset=PRESETS[material],originX=(material%2)*tileSize,originY=Math.floor(material/2)*tileSize;
     for(let y=0;y<tileSize;y++)for(let x=0;x<tileSize;x++){
-      const u=x/tileSize,v=y/tileSize;
+      const u=x/(tileSize-1),v=y/(tileSize-1);
       const h=heightAt(material,u,v);
       const broad=wave(u,v,3,2,material*0.07);
       const speckle=wave(u,v,59,53,material*0.11+0.29);

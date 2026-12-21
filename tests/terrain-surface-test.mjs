@@ -73,6 +73,19 @@ const materialCenters=TERRAIN_MATERIAL_NAMES.map((name,index)=>{
   return {name,albedo:[...atlas.albedo.slice(pixel,pixel+3)],normal:[...atlas.normal.slice(pixel,pixel+3)],properties:[...atlas.properties.slice(pixel,pixel+3)]};
 });
 assert.equal(new Set(materialCenters.map(item=>item.albedo.join(','))).size,4,'each terrain material needs a distinct albedo pattern');
+for(let materialIndex=0;materialIndex<TERRAIN_MATERIAL_NAMES.length;materialIndex++){
+  const originX=(materialIndex%2)*tileSize,originY=Math.floor(materialIndex/2)*tileSize;
+  for(let offset=0;offset<tileSize;offset+=3){
+    const left=((originY+offset)*atlasWidth+originX)*4;
+    const right=((originY+offset)*atlasWidth+originX+tileSize-1)*4;
+    const top=((originY)*atlasWidth+originX+offset)*4;
+    const bottom=((originY+tileSize-1)*atlasWidth+originX+offset)*4;
+    assert.deepEqual([...atlas.albedo.slice(left,left+4)],[...atlas.albedo.slice(right,right+4)],'albedo atlas horizontal edges must wrap exactly');
+    assert.deepEqual([...atlas.albedo.slice(top,top+4)],[...atlas.albedo.slice(bottom,bottom+4)],'albedo atlas vertical edges must wrap exactly');
+    assert.deepEqual([...atlas.normal.slice(left,left+4)],[...atlas.normal.slice(right,right+4)],'normal atlas horizontal edges must wrap exactly');
+    assert.deepEqual([...atlas.properties.slice(top,top+4)],[...atlas.properties.slice(bottom,bottom+4)],'material property atlas vertical edges must wrap exactly');
+  }
+}
 for(const material of materialCenters){
   const normal=material.normal.map(value=>value/127.5-1),normalLength=Math.hypot(...normal);
   assert.ok(normalLength>0.85&&normalLength<1.15,'normal map vectors must be normalized');
