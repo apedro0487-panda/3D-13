@@ -149,6 +149,18 @@ export class HexBattlefield {
       for(let i=0;i<points.length;i++)this.addTriangle(out,[c.x,waterY,c.z],points[i],points[(i+1)%points.length],[.12,.34,.49]);
       for(let i=0;i<3;i++){const ox=(i-1)*.24;this.addQuad(out,[c.x+ox-.10,waterY+.01,c.z-.04],[c.x+ox+.10,waterY+.01,c.z-.04],[c.x+ox+.10,waterY+.01,c.z-.015],[c.x+ox-.10,waterY+.01,c.z-.015],[.42,.65,.68]);}
     }
+    if(terrain==='coast'){
+      const side=y===0?-1:y===this.state.map.height-1?1:(stableNoise(x,y,44)>.5?1:-1),shoreZ=c.z+side*.66;
+      this.addQuad(out,[c.x-.48,h+.028,shoreZ-side*.12],[c.x+.48,h+.028,shoreZ-side*.12],[c.x+.40,h+.03,shoreZ+side*.14],[c.x-.40,h+.03,shoreZ+side*.14],[.18,.39,.49]);
+      this.addQuad(out,[c.x-.48,h+.036,shoreZ-side*.15],[c.x+.48,h+.036,shoreZ-side*.15],[c.x+.48,h+.036,shoreZ-side*.10],[c.x-.48,h+.036,shoreZ-side*.10],[.72,.75,.63]);
+      this.addQuad(out,[c.x-.56,h+.022,c.z-side*.34],[c.x+.56,h+.022,c.z-side*.34],[c.x+.48,h+.022,c.z-side*.18],[c.x-.48,h+.022,c.z-side*.18],[.70,.61,.42]);
+      for(let i=0;i<2;i++){const ox=(i?-.62:.62),oz=side*(.20+i*.12);this.addRock(out,c.x+ox,h,c.z+oz,.10,.12,.08,[.43,.44,.40],x*9+y*7+i);}
+    }
+    if(terrain==='desert'){
+      this.addRock(out,c.x-.26,h,c.z-.10,.62,.34,.12+stableNoise(x,y,51)*.08,[.73,.60,.39],x*5+y*11);
+      this.addRock(out,c.x+.34,h,c.z+.25,.38,.27,.09+stableNoise(x,y,52)*.07,[.78,.65,.43],x*7+y*13);
+      for(let i=0;i<3;i++){const ox=(i-1)*.34,oz=.30+stableNoise(x,y,60+i)*.16;this.addCone(out,c.x+ox,h,c.z+oz,.055,.13,[.40,.43,.22],5);}
+    }
     if(terrain==='road'){
       this.addQuad(out,[c.x-.77,h+.035,c.z-.13],[c.x+.77,h+.035,c.z-.13],[c.x+.77,h+.035,c.z+.13],[c.x-.77,h+.035,c.z+.13],[.55,.47,.34]);
       for(let i=0;i<5;i++){const ox=(i-2)*.28;this.addBox(out,c.x+ox,h+.055,c.z,.19,.035,.20,[.62,.55,.42]);}
