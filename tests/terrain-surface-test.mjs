@@ -77,6 +77,7 @@ assert.ok(rendererSource.includes('TROOP_MODEL_SCALE*GENERAL_SIZE_MULTIPLIER*tro
 assert.ok(rendererSource.includes('float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));'),'forest foliage must receive a wind animation tag');
 assert.ok(rendererSource.includes('float troop=step(1.5,aWater);'),'troop vertices must receive an idle animation tag');
 assert.ok(rendererSource.includes('float walking=step(2.5,aWater)*(1.0-step(3.5,aWater));'),'moving troops must receive a dedicated gait deformation');
+assert.ok(rendererSource.includes('float hasAnimMeta=step(-0.5,aBiome.g);'),'procedural limb motion must not deform attached banners, capes, or terrain meshes');
 assert.ok(rendererSource.includes('float striking=step(3.5,aWater)*(1.0-step(4.5,aWater));'),'attacking troops must receive a dedicated strike deformation');
 assert.ok(rendererSource.includes('float recoiling=step(4.5,aWater)*(1.0-step(5.5,aWater));'),'hit troops must receive a recoil deformation');
 assert.ok(rendererSource.includes('animationMeta=tri.map(v=>[-1,clamp((v.p[1]-bounds.minY)/bounds.height,0,1),clamp((v.p[0]-bounds.centerX)/bounds.halfWidth,-1,1)])'),'static GLB models must expose normalized procedural limb coordinates');
