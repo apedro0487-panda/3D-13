@@ -63,9 +63,10 @@ vec2 atlasUV(vec2 world,float scale,vec2 origin){
 }
 void main(){
   vec2 world=vWorld.xz;
-  float vegetation=clamp(vBiome.r,0.0,1.0);
-  float rock=clamp(vBiome.g+(1.0-clamp(vNormal.y,0.0,1.0))*0.72,0.0,1.0);
-  float sand=clamp(vBiome.b,0.0,1.0);
+  float materialSurface=step(0.0,vBiome.r);
+  float vegetation=clamp(vBiome.r,0.0,1.0)*materialSurface;
+  float rock=clamp(vBiome.g+(1.0-clamp(vNormal.y,0.0,1.0))*0.72,0.0,1.0)*materialSurface;
+  float sand=clamp(vBiome.b,0.0,1.0)*materialSurface;
   float soil=clamp(1.0-max(vegetation,max(rock,sand)),0.04,1.0);
   float weightSum=max(soil+vegetation+rock+sand,0.001);
   soil/=weightSum;vegetation/=weightSum;rock/=weightSum;sand/=weightSum;
@@ -74,28 +75,29 @@ void main(){
   vec2 uvGrass=atlasUV(world,3.8,vec2(0.5,0.0));
   vec2 uvRock=atlasUV(world,2.2,vec2(0.0,0.5));
   vec2 uvSand=atlasUV(world,4.1,vec2(0.5,0.5));
-  vec3 albedo=
+  vec3 terrainAlbedo=
     texture2D(uAlbedoAtlas,uvSoil).rgb*soil+
     texture2D(uAlbedoAtlas,uvGrass).rgb*vegetation+
     texture2D(uAlbedoAtlas,uvRock).rgb*rock+
     texture2D(uAlbedoAtlas,uvSand).rgb*sand;
-  vec3 tangentNormal=
+  vec3 terrainTangentNormal=
     (texture2D(uNormalAtlas,uvSoil).rgb*2.0-1.0)*soil+
     (texture2D(uNormalAtlas,uvGrass).rgb*2.0-1.0)*vegetation+
     (texture2D(uNormalAtlas,uvRock).rgb*2.0-1.0)*rock+
     (texture2D(uNormalAtlas,uvSand).rgb*2.0-1.0)*sand;
-  vec3 packed=
+  vec3 packedMaterial=
     texture2D(uMaterialAtlas,uvSoil).rgb*soil+
     texture2D(uMaterialAtlas,uvGrass).rgb*vegetation+
     texture2D(uMaterialAtlas,uvRock).rgb*rock+
     texture2D(uMaterialAtlas,uvSand).rgb*sand;
 
   vec3 geometricNormal=normalize(vNormal);
-  vec3 mappedNormal=normalize(vec3(tangentNormal.x*0.52,max(tangentNormal.y,0.18),tangentNormal.z*0.52));
-  vec3 N=normalize(mix(geometricNormal,mappedNormal,0.58));
-  float roughness=clamp(packed.r,0.42,0.98);
-  float ao=clamp(packed.g,0.55,1.0);
-  float metallic=clamp(packed.b,0.0,0.08);
+  vec3 mappedNormal=normalize(vec3(terrainTangentNormal.x*0.52,max(terrainTangentNormal.y,0.18),terrainTangentNormal.z*0.52));
+  vec3 N=normalize(mix(geometricNormal,mappedNormal,0.58*materialSurface));
+  vec3 albedo=mix(vColor,terrainAlbedo,materialSurface);
+  float roughness=mix(0.84,clamp(packedMaterial.r,0.42,0.98),materialSurface);
+  float ao=mix(1.0,clamp(packedMaterial.g,0.55,1.0),materialSurface);
+  float metallic=mix(0.0,clamp(packedMaterial.b,0.0,0.08),materialSurface);
 
   float broad=noise2(world*0.32);
   float grain=noise2(world*25.0);
@@ -210,7 +212,7 @@ export class HexBattlefield {
     const projection=mat4Ortho(-this.viewHalfHeight*aspect,this.viewHalfHeight*aspect,-this.viewHalfHeight,this.viewHalfHeight,0.1,500);
     this.matrix=mat4Mul(projection,view);
   }
-  addTriangle(out,a,b,c,color,water=false,biome=[0,0,0]){
+  addTriangle(out,a,b,c,color,water=false,biome=[-1,-1,-1]){
     const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ac=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     let n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],l=Math.hypot(...n)||1;n=n.map(v=>v/l);
     for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],biome[0],biome[1],biome[2],water?1:0);
@@ -228,7 +230,7 @@ export class HexBattlefield {
   addTerrainTriangle(out,a,b,c){
     for(const p of [a,b,c]){const v=this.terrainVertexAttributes(p[0],p[2]);out.push(v.x,v.y,v.z,v.color[0],v.color[1],v.color[2],v.normal[0],v.normal[1],v.normal[2],v.biome[0],v.biome[1],v.biome[2],0);}
   }
-  addQuad(out,a,b,c,d,color,water=false,biome=[0,0,0]){this.addTriangle(out,a,b,c,color,water,biome);this.addTriangle(out,a,c,d,color,water,biome);}
+  addQuad(out,a,b,c,d,color,water=false,biome=[-1,-1,-1]){this.addTriangle(out,a,b,c,color,water,biome);this.addTriangle(out,a,c,d,color,water,biome);}
   addBox(out,cx,cy,cz,sx,sy,sz,color,yaw=0){
     const pts=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]].map(([x,y,z])=>{x*=sx;y*=sy;z*=sz;return[cx+x*Math.cos(yaw)-z*Math.sin(yaw),cy+y,cz+x*Math.sin(yaw)+z*Math.cos(yaw)];});
     const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];for(const f of faces)this.addQuad(out,pts[f[0]],pts[f[1]],pts[f[2]],pts[f[3]],color);

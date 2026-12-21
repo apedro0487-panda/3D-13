@@ -52,6 +52,8 @@ const fragmentStart=rendererSource.indexOf('const fs=`');
 const fragmentEnd=rendererSource.indexOf('`;\n  const p=gl.createProgram',fragmentStart);
 const fragmentShader=fragmentStart>=0&&fragmentEnd>fragmentStart?rendererSource.slice(fragmentStart+10,fragmentEnd):'';
 assert.ok(rendererSource.includes('attribute vec3 aBiome'),'vertex shader must expose biome masks');
+assert.ok(rendererSource.includes('biome=[-1,-1,-1]'),'non-terrain meshes must carry a sentinel biome');
+assert.ok(fragmentShader.includes('step(0.0,vBiome.r)'),'PBR terrain materials must be gated away from units and structures');
 assert.ok(fragmentShader.includes('varying vec3 vBiome;'),'fragment shader must receive biome masks');
 assert.ok(rendererSource.includes('const stride=13*4;'),'GPU vertex stride must match thirteen float attributes');
 assert.ok(rendererSource.includes("vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36)"),'biome attribute offset must match vertex layout');
