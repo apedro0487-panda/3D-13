@@ -49,7 +49,7 @@ function render(){
     else if(selected){const canMove=getReachableMoves(state,selected).length>0,canAttack=getAttackableTargets(state,selected).length>0,canHeal=getHealableTargets(state,selected).length>0;$('#mapHint').textContent=canHeal?'치유 가능한 아군 부대가 강조되어 있습니다.':canAttack?'붉게 강조된 육각형의 적 부대를 공격할 수 있습니다.':canMove?'파란색 육각형을 클릭해 이동하십시오.':'다른 부대를 선택하거나 진군을 종료하십시오.';}
     else $('#mapHint').textContent='부대를 선택해 이동 범위와 공격 가능한 적을 확인하십시오.';
   }
-  if(state.lastEffect?.stamp&&state.lastEffect.stamp!==lastEffectStamp){lastEffectStamp=state.lastEffect.stamp;if(['general-special','heal-special'].includes(state.lastEffect.kind))boardRenderer?.animateSpecial(state.lastEffect.unitId,state.lastEffect.kind,state.lastEffect);else if(state.lastEffect.kind==='move')boardRenderer?.animateMove(state.lastEffect.unitId,state.lastEffect.from,state.lastEffect.to);}
+  if(state.lastEffect?.stamp&&state.lastEffect.stamp!==lastEffectStamp){lastEffectStamp=state.lastEffect.stamp;if(['general-special','heal-special'].includes(state.lastEffect.kind))boardRenderer?.animateSpecial(state.lastEffect.unitId,state.lastEffect.kind,state.lastEffect);else if(state.lastEffect.kind==='move')boardRenderer?.animateMove(state.lastEffect.unitId,state.lastEffect.from,state.lastEffect.to);else if(state.lastEffect.kind==='attack')boardRenderer?.animateAttack(state.lastEffect.unitId,state.lastEffect.targetId);}
   maybeShowResult();
 }
 function renderBoard(){

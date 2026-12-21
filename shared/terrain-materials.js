@@ -12,23 +12,40 @@ const PRESETS=[
 function wave(u,v,fx,fy,phase=0){
   return 0.5+0.5*Math.sin(TAU*(u*fx+phase))*Math.cos(TAU*(v*fy-phase*0.73));
 }
+function fract(value){return value-Math.floor(value);}
+function cellular(u,v,cells,seed){
+  const px=u*cells,py=v*cells,ix=Math.floor(px),iy=Math.floor(py);
+  let nearest=2,second=2;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    const cx=((ix+dx)%cells+cells)%cells,cy=((iy+dy)%cells+cells)%cells;
+    const h1=fract(Math.sin(cx*127.1+cy*311.7+seed*17.17)*43758.5453);
+    const h2=fract(Math.sin(cx*269.5+cy*183.3+seed*31.73)*24634.6345);
+    let ox=px-(ix+dx+0.18+h1*0.64),oy=py-(iy+dy+0.18+h2*0.64);
+    ox-=Math.round(ox/cells)*cells;oy-=Math.round(oy/cells)*cells;
+    const distance=Math.hypot(ox,oy);
+    if(distance<nearest){second=nearest;nearest=distance;}else if(distance<second)second=distance;
+  }
+  return {nearest,edge:Math.max(0,second-nearest)};
+}
 function heightAt(material,u,v){
   const broad=wave(u,v,2,3,material*0.117);
   const mid=wave(u,v,9,7,material*0.173+0.21);
   const fine=wave(u,v,23,19,material*0.091+0.37);
   const micro=wave(u,v,47,43,material*0.137+0.13);
   const ripple=0.5+0.5*Math.sin(TAU*(v*8.0+0.42*Math.sin(TAU*u*2.0+material)));
-  if(material===0)return 0.42*broad+0.30*mid+0.20*fine+0.08*micro;
+  const grains=cellular(u,v,material===2?13:material===1?25:material===3?34:19,material+7);
+  const pits=clamp01(1-grains.nearest/0.82),edges=clamp01(1-grains.edge*4.5);
+  if(material===0)return 0.34*broad+0.25*mid+0.16*fine+0.08*micro+0.10*pits+0.07*edges;
   if(material===1){
     const blade=0.5+0.5*Math.sin(TAU*(u*31.0+v*5.0+0.25*Math.sin(TAU*v*3.0)));
-    return 0.36*broad+0.25*mid+0.18*fine+0.12*blade+0.09*micro;
+    return 0.30*broad+0.22*mid+0.16*fine+0.12*blade+0.08*micro+0.12*pits;
   }
   if(material===2){
     const strata=0.5+0.5*Math.sin(TAU*(v*5.0+0.35*Math.sin(TAU*u*2.0)));
     const fracture=wave(u,v,17,13,0.31);
-    return 0.32*broad+0.20*mid+0.15*fine+0.23*strata+0.10*fracture;
+    return 0.25*broad+0.16*mid+0.12*fine+0.20*strata+0.10*fracture+0.17*edges;
   }
-  return 0.24*broad+0.18*mid+0.12*fine+0.36*ripple+0.10*micro;
+  return 0.20*broad+0.14*mid+0.10*fine+0.31*ripple+0.08*micro+0.17*pits;
 }
 function clamp01(value){return Math.max(0,Math.min(1,value));}
 function writePixel(target,index,r,g,b,a=255){
@@ -55,22 +72,23 @@ export function createTerrainMaterialAtlases(tileSize=TERRAIN_MATERIAL_ATLAS_TIL
       const h=heightAt(material,u,v);
       const broad=wave(u,v,3,2,material*0.07);
       const speckle=wave(u,v,59,53,material*0.11+0.29);
+      const cells=cellular(u,v,material===2?13:material===1?25:material===3?34:19,material+7);
+      const pebble=clamp01(1-cells.nearest/0.82),fracture=clamp01(1-cells.edge*4.5);
       const heightTone=0.72+h*0.49;
       let red=preset.base[0]*heightTone,green=preset.base[1]*heightTone,blue=preset.base[2]*heightTone;
       const contrast=(broad-0.5)*15+(speckle-0.5)*10;
       red+=contrast;green+=contrast*0.88;blue+=contrast*0.72;
       if(material===1){
         const blade=wave(u,v,31,5,0.14);
-        green+=blade*13;red-=blade*3;
+        red+=pebble*5-blade*3;green+=blade*13+pebble*8;blue+=pebble*3;
       }else if(material===2){
         const strata=0.5+0.5*Math.sin(TAU*(v*5+0.35*Math.sin(TAU*u*2)));
-        red+=strata*8;green+=strata*7;blue+=strata*5;
+        red+=strata*8+fracture*17;green+=strata*7+fracture*15;blue+=strata*5+fracture*12;
       }else if(material===3){
         const ripple=0.5+0.5*Math.sin(TAU*(v*8+0.42*Math.sin(TAU*u*2)));
-        red+=ripple*8;green+=ripple*7;blue+=ripple*5;
+        red+=ripple*8+pebble*11;green+=ripple*7+pebble*9;blue+=ripple*5+pebble*6;
       }else{
-        const pebble=wave(u,v,37,29,0.22);
-        red+=pebble*6;green+=pebble*4;blue+=pebble*2;
+        red+=pebble*15+fracture*5;green+=pebble*10+fracture*4;blue+=pebble*6+fracture*3;
       }
       const atlasIndex=((originY+y)*width+originX+x)*4;
       writePixel(albedo,atlasIndex,red/255,green/255,blue/255);
@@ -82,9 +100,9 @@ export function createTerrainMaterialAtlases(tileSize=TERRAIN_MATERIAL_ATLAS_TIL
       nx/=length;ny/=length;nz/=length;
       writePixel(normal,atlasIndex,nx*0.5+0.5,ny*0.5+0.5,nz*0.5+0.5);
 
-      const rough=clamp01(preset.roughness+(speckle-0.5)*0.12+(h-0.5)*0.06);
+      const rough=clamp01(preset.roughness+(speckle-0.5)*0.12+(h-0.5)*0.06+(fracture-0.5)*0.10);
       const pits=1-broad;
-      const ao=clamp01(0.80+h*0.15-pits*0.12-(speckle>0.88?0.035:0));
+      const ao=clamp01(0.80+h*0.15-pits*0.12-pebble*0.075-(speckle>0.88?0.035:0));
       writePixel(properties,atlasIndex,rough,ao,0,255);
     }
   }

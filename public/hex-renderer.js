@@ -37,7 +37,7 @@ async function loadGlb(url){
 
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 function createProgram(gl){
-  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform mediump float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=step(0.5,aWater)*(1.0-step(1.5,aWater));float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));float troop=step(1.5,aWater);vec3 p=aPosition;float breeze=sin(uTime*1.35+aPosition.x*0.68+aPosition.z*0.51)+0.4*sin(uTime*0.83+aPosition.z*1.2);p.x+=foliage*0.026*breeze;p.z+=foliage*0.016*cos(uTime*1.1+aPosition.x*0.57)*sin(uTime*0.7);p.y+=troop*0.008*sin(uTime*2.2+aPosition.x*0.8+aPosition.z*0.6);p.y+=wet*0.008*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=p;vWater=wet;vFog=clamp((clip.z/clip.w+0.2)*0.36,0.0,0.42);}`;
+  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;attribute vec3 aBiome;attribute float aWater;uniform mat4 uViewProjection;uniform mediump float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vBiome;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=step(0.5,aWater)*(1.0-step(1.5,aWater));float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));float troop=step(1.5,aWater);float walking=step(2.5,aWater)*(1.0-step(3.5,aWater));float striking=step(3.5,aWater)*(1.0-step(4.5,aWater));float recoiling=step(4.5,aWater)*(1.0-step(5.5,aWater));float localHeight=clamp(aBiome.g,0.0,1.0);float localSide=clamp(aBiome.b,-1.0,1.0);float sideAbs=abs(localSide);float legs=(1.0-smoothstep(0.20,0.48,localHeight))*smoothstep(0.05,0.24,sideAbs);float arms=smoothstep(0.42,0.58,localHeight)*(1.0-smoothstep(0.82,0.96,localHeight))*smoothstep(0.12,0.42,sideAbs);float gait=sin(uTime*9.2+localSide*3.0);vec3 p=aPosition;float breeze=sin(uTime*1.35+aPosition.x*0.68+aPosition.z*0.51)+0.4*sin(uTime*0.83+aPosition.z*1.2);p.x+=foliage*0.026*breeze;p.z+=foliage*0.016*cos(uTime*1.1+aPosition.x*0.57)*sin(uTime*0.7);p.y+=troop*0.004*sin(uTime*2.2+aPosition.x*0.8+aPosition.z*0.6);p.z+=walking*(legs-arms*0.42)*gait*0.115;p.y+=walking*legs*max(0.0,cos(uTime*9.2+localSide*3.0))*0.035;p.z+=striking*arms*sin(uTime*17.0)*0.17;p.y+=striking*arms*max(0.0,sin(uTime*17.0))*0.095;p.x+=recoiling*localSide*0.045*sin(uTime*15.0);p.y+=recoiling*0.045*max(0.0,sin(uTime*15.0));p.y+=wet*0.008*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vBiome=aBiome;vWorld=p;vWater=wet;vFog=clamp((clip.z/clip.w+0.2)*0.36,0.0,0.42);}`;
   const fs=`precision mediump float;
 varying vec3 vColor;
 varying vec3 vNormal;
@@ -177,7 +177,7 @@ const factionTint={0:[1.0,0.82,0.74],1:[0.73,0.84,1.0]};
 
 export class HexBattlefield {
   constructor(host,{onSelect=()=>{},onToast=()=>{}}={}){
-    this.host=host;this.onSelect=onSelect;this.onToast=onToast;this.radius=1.36;this.state=null;this.selection=null;this.reachable=[];this.targets=[];this.geometryCache={};this.models={};this.modelHeightCache=new WeakMap();this.currentSurfaceTag=0;this.hasWind=false;this.hasAnimatedUnits=false;this.drag=null;this.zoom=1;this.pan={x:0,z:0};this.specialPulse=null;this.movePulse=null;this.geometrySignature='';this.canvasDpr=1;
+    this.host=host;this.onSelect=onSelect;this.onToast=onToast;this.radius=1.36;this.state=null;this.selection=null;this.reachable=[];this.targets=[];this.geometryCache={};this.models={};this.modelHeightCache=new WeakMap();this.modelBoundsCache=new WeakMap();this.unitAnimations=new Map();this.currentSurfaceTag=0;this.hasWind=false;this.hasAnimatedUnits=false;this.drag=null;this.zoom=1;this.pan={x:0,z:0};this.specialPulse=null;this.movePulse=null;this.geometrySignature='';this.canvasDpr=1;
     this.glCanvas=document.createElement('canvas');this.glCanvas.className='hex-webgl';
     this.overlay=document.createElement('canvas');this.overlay.className='hex-overlay';
     host.replaceChildren(this.glCanvas,this.overlay);
@@ -224,7 +224,8 @@ export class HexBattlefield {
   addTriangle(out,a,b,c,color,water=null,biome=[-1,-1,-1]){
     const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ac=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     let n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],l=Math.hypot(...n)||1;n=n.map(v=>v/l);
-    const surfaceTag=water===null?(this.currentSurfaceTag??0):(typeof water==='number'?water:water?1:0);for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],biome[0],biome[1],biome[2],surfaceTag);
+    const surfaceTag=water===null?(this.currentSurfaceTag??0):(typeof water==='number'?water:water?1:0),perVertex=Array.isArray(biome[0])?biome:[biome,biome,biome];
+    for(let i=0;i<3;i++){const p=[a,b,c][i],meta=perVertex[i];out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2],meta[0],meta[1],meta[2],surfaceTag);}
   }
   terrainVertexAttributes(x,z){
     const key=terrainVertexKey(x,z),cached=this.surfaceVertexCache.get(key);if(cached)return cached;
@@ -391,22 +392,27 @@ export class HexBattlefield {
       this.addBox(out,c.x+.02,h+.30,c.z-.12,.13,.12,.30,[.65,.60,.50],.22);
     }
   }
+  templateBounds(template){
+    if(!template||!Array.isArray(template))return{minX:-0.5,maxX:0.5,minY:0,maxY:1,height:1,halfWidth:0.5,centerX:0};
+    const cached=this.modelBoundsCache.get(template);if(cached)return cached;
+    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+    for(const mesh of template)for(const vertex of mesh){const x=vertex?.p?.[0],y=vertex?.p?.[1];if(Number.isFinite(x)){minX=Math.min(minX,x);maxX=Math.max(maxX,x);}if(Number.isFinite(y)){minY=Math.min(minY,y);maxY=Math.max(maxY,y);}}
+    const bounds={minX,maxX,minY,maxY,height:Number.isFinite(minY)&&Number.isFinite(maxY)?Math.max(0.001,maxY-minY):1,halfWidth:Number.isFinite(minX)&&Number.isFinite(maxX)?Math.max(0.001,(maxX-minX)*0.5):0.5,centerX:Number.isFinite(minX)&&Number.isFinite(maxX)?(minX+maxX)*0.5:0};
+    this.modelBoundsCache.set(template,bounds);return bounds;
+  }
   templateHeight(template){
     if(!template||!Array.isArray(template))return 1;
     const cached=this.modelHeightCache.get(template);if(cached)return cached;
-    let minY=Infinity,maxY=-Infinity;
-    for(const mesh of template)for(const vertex of mesh){
-      const y=vertex?.p?.[1];if(Number.isFinite(y)){minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
-    }
-    const height=Number.isFinite(minY)&&Number.isFinite(maxY)?Math.max(0.001,maxY-minY):1;
-    this.modelHeightCache.set(template,height);return height;
+    const height=this.templateBounds(template).height;this.modelHeightCache.set(template,height);return height;
   }
   addTemplate(out,template,cx,cy,cz,scale=1,yaw=0,tint=[1,1,1],profile=null){
     if(!template)return;
-    const cos=Math.cos(yaw),sin=Math.sin(yaw),variant=profile?.modelVariation?.height||1;
+    const cos=Math.cos(yaw),sin=Math.sin(yaw),variant=profile?.modelVariation?.height||1,bounds=this.templateBounds(template);
     for(const mesh of template)for(let i=0;i<mesh.length;i+=3){
-      const v0=mesh[i],v1=mesh[i+1],v2=mesh[i+2];const verts=[v0,v1,v2].map(v=>{const x=v.p[0]*scale*variant,z=v.p[2]*scale,y=v.p[1]*scale*(profile?.modelVariation?.height||1);return[cx+x*cos-z*sin,cy+y,cz+x*sin+z*cos];});
-      let color=v0.c.map((v,k)=>clamp(v*tint[k],0,1));this.addTriangle(out,verts[0],verts[1],verts[2],color);
+      const tri=[mesh[i],mesh[i+1],mesh[i+2]],verts=tri.map(v=>{const x=v.p[0]*scale*variant,z=v.p[2]*scale*variant,y=v.p[1]*scale*variant;return[cx+x*cos-z*sin,cy+y,cz+x*sin+z*cos];});
+      const color=tri[0].c.map((v,k)=>clamp(v*tint[k],0,1));
+      const animationMeta=tri.map(v=>[-1,clamp((v.p[1]-bounds.minY)/bounds.height,0,1),clamp((v.p[0]-bounds.centerX)/bounds.halfWidth,-1,1)]);
+      this.addTriangle(out,verts[0],verts[1],verts[2],color,this.currentSurfaceTag,animationMeta);
     }
   }
   addHorse(out,cx,cy,cz,scale,yaw,tint){
@@ -554,6 +560,19 @@ export class HexBattlefield {
       }
     }
   }
+  animationTagFor(unitId){
+    const animation=this.unitAnimations.get(unitId);if(!animation)return 2;
+    if(performance.now()-animation.start>=animation.duration){this.unitAnimations.delete(unitId);return 2;}
+    return animation.kind==='walk'?3:animation.kind==='attack'?4:animation.kind==='hit'?5:2;
+  }
+  unitAnimationSignature(){
+    const now=performance.now(),parts=[];
+    for(const [id,animation] of this.unitAnimations){
+      const elapsed=now-animation.start;if(elapsed>=animation.duration){this.unitAnimations.delete(id);continue;}
+      parts.push(id+':'+animation.kind+':'+Math.floor(elapsed/33));
+    }
+    return parts.join('|');
+  }
   buildGeometry(){
     this.projected=[];const{width,tiles}=this.state.map,gl=this.gl;
     this.tileByCoord=new Map(tiles.map(tile=>[tile.x+','+tile.y,tile]));
@@ -581,7 +600,7 @@ export class HexBattlefield {
       this.surfaceSignature=terrainSignature;
     }
     const unitOut=[];this.hasWind=tiles.some(tile=>tile.terrain==='forest');this.hasAnimatedUnits=this.state.units.some(unit=>unit.type!=='hq'&&unit.type!=='special');
-    for(const unit of this.state.units){this.currentSurfaceTag=unit.type==='hq'||unit.type==='special'?0:2;this.addUnit(unitOut,unit);}
+    for(const unit of this.state.units){this.currentSurfaceTag=unit.type==='hq'||unit.type==='special'?0:this.animationTagFor(unit.id);this.addUnit(unitOut,unit);}
     this.currentSurfaceTag=0;
     const unitData=new Float32Array(unitOut);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.unitBuffer);gl.bufferData(gl.ARRAY_BUFFER,unitData,gl.DYNAMIC_DRAW);
@@ -633,8 +652,8 @@ export class HexBattlefield {
     const units=this.state.units.map(u=>`${u.id}:${u.type}:${u.owner}:${u.x},${u.y}:${u.hp}:${u.troopCount}:${u.generalId||''}:${u.rage||0}:${(u.moraleUp||[]).length}:${(u.moraleDown||[]).length}:${u.confusion?1:0}`).join('|');
     const terrain=this.state.map.tiles.map(t=>t.terrain+':'+getTileElevation(t).toFixed(3)+':'+(t.watercourse?1:0)).join(',');
     const moveStep=this.movePulse?Math.floor((performance.now()-this.movePulse.start)/35):0;
-    const specialStep=this.specialPulse?Math.floor((performance.now()-this.specialPulse.start)/140):0;
-    return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${Object.keys(this.models).length}`;
+    const specialStep=this.specialPulse?Math.floor((performance.now()-this.specialPulse.start)/140):0,animationStep=this.unitAnimationSignature();
+    return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${animationStep}|${Object.keys(this.models).length}`;
   }
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
     const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=VERTEX_FLOATS*4;
@@ -656,7 +675,13 @@ export class HexBattlefield {
     this.waterAnimationFrame=requestAnimationFrame(tick);
   }
   animateMove(unitId,from,to){
-    if(!from||!to)return;this.movePulse={unitId,from,to,start:performance.now(),duration:380};const start=performance.now();const tick=()=>{if(!this.movePulse)return;this.render();if(performance.now()-start>390){this.movePulse=null;this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
+    if(!from||!to)return;const start=performance.now();this.unitAnimations.set(unitId,{kind:'walk',start,duration:520});this.movePulse={unitId,from,to,start,duration:380};
+    const tick=()=>{this.render();if(performance.now()-start>530){this.movePulse=null;this.unitAnimations.delete(unitId);this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
+  }
+  animateAttack(attackerId,targetId){
+    const start=performance.now(),duration=680;this.unitAnimations.set(attackerId,{kind:'attack',start,duration});
+    if(targetId)this.unitAnimations.set(targetId,{kind:'hit',start,duration:470});
+    const tick=()=>{this.render();if(performance.now()-start>duration+20){this.unitAnimations.delete(attackerId);if(targetId)this.unitAnimations.delete(targetId);this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
   }
   animateSpecial(unitId,kind='special',details={}){
     this.specialPulse={unitId,kind,start:performance.now(),targetId:details.targetId,generalId:details.generalId,classSkill:details.classSkill};const start=performance.now();const tick=()=>{if(!this.specialPulse)return;this.render();if(performance.now()-start>1600){this.specialPulse=null;this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);

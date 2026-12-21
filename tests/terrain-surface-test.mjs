@@ -55,6 +55,8 @@ assert.ok(isolated.sample(0,0).biome[0]>0.8,'isolated plain sample should preser
 assert.ok(isolated.sample(200,0).biome[1]>0.9,'isolated mountain sample should preserve rock identity');
 assert.ok(isolated.sample(400,0).biome[2]>0.9,'isolated coast sample should preserve sand identity');
 const rendererSource=await readFile(new URL('../public/hex-renderer.js',import.meta.url),'utf8');
+const appSource=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+const materialsSource=await readFile(new URL('../shared/terrain-materials.js',import.meta.url),'utf8');
 const fragmentStart=rendererSource.indexOf('const fs=`');
 const fragmentEnd=rendererSource.indexOf('`;\n  const p=gl.createProgram',fragmentStart);
 const fragmentShader=fragmentStart>=0&&fragmentEnd>fragmentStart?rendererSource.slice(fragmentStart+10,fragmentEnd):'';
@@ -74,6 +76,14 @@ assert.ok(rendererSource.includes('const GENERAL_SIZE_MULTIPLIER=1.5;'),'attache
 assert.ok(rendererSource.includes('TROOP_MODEL_SCALE*GENERAL_SIZE_MULTIPLIER*troopHeight/(commanderHeight*heightVariant)'),'general scaling must normalize source GLB heights');
 assert.ok(rendererSource.includes('float foliage=step(-1.5,aWater)*(1.0-step(-0.5,aWater));'),'forest foliage must receive a wind animation tag');
 assert.ok(rendererSource.includes('float troop=step(1.5,aWater);'),'troop vertices must receive an idle animation tag');
+assert.ok(rendererSource.includes('float walking=step(2.5,aWater)*(1.0-step(3.5,aWater));'),'moving troops must receive a dedicated gait deformation');
+assert.ok(rendererSource.includes('float striking=step(3.5,aWater)*(1.0-step(4.5,aWater));'),'attacking troops must receive a dedicated strike deformation');
+assert.ok(rendererSource.includes('float recoiling=step(4.5,aWater)*(1.0-step(5.5,aWater));'),'hit troops must receive a recoil deformation');
+assert.ok(rendererSource.includes('animationMeta=tri.map(v=>[-1,clamp((v.p[1]-bounds.minY)/bounds.height,0,1),clamp((v.p[0]-bounds.centerX)/bounds.halfWidth,-1,1)])'),'static GLB models must expose normalized procedural limb coordinates');
+assert.ok(rendererSource.includes('animateAttack(attackerId,targetId)'),'renderer must implement regular attack animation');
+assert.ok(appSource.includes("state.lastEffect.kind==='attack')boardRenderer?.animateAttack"),'combat attack events must trigger the battlefield attack animation');
+assert.ok(rendererSource.includes('this.unitAnimationSignature()'),'unit action animation must rebuild its dynamic vertex buffer while active');
+assert.ok(materialsSource.includes('function cellular(u,v,cells,seed)'),'terrain maps must use periodic cellular detail for grains and fractures');
 assert.ok(rendererSource.includes('addTriangle(out,a,b,c,color,water=null'),'default triangle emission must inherit the active troop motion tag');
 assert.ok(rendererSource.includes("this.hasWind=tiles.some(tile=>tile.terrain==='forest')"),'forest maps must activate the wind animation loop');
 assert.ok(rendererSource.includes('this.addEllipsoid(out,'),'forest dressing must include rounded Mediterranean canopy meshes');
