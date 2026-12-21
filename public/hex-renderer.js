@@ -53,7 +53,7 @@ export class HexBattlefield {
     this.gl=this.glCanvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'})||this.glCanvas.getContext('experimental-webgl');
     if(!this.gl)throw new Error('이 PC에서 WebGL을 사용할 수 없습니다.');
     this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime')};
-    this.buffer=this.gl.createBuffer();this.vertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceSignature='';this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
+    this.buffer=this.gl.createBuffer();this.unitBuffer=this.gl.createBuffer();this.terrainVertexCount=0;this.unitVertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceSignature='';this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
   }
   async loadAssets(){
     const names=['Roman_Legionary.glb','Greek_Hoplite.glb','Greek_Commander.glb','Roman_Centurion.glb','Roman_Standard_Bearer.glb','Greek_Archer.glb','Roman_Archer.glb','Roman_Catapult.glb','Roman_Ballista.glb','Greek_Temple.glb','Roman_Fort_Gate.glb','Army_Tent.glb','Tree_and_Rocks.glb','Battering_Ram.glb','Siege_Tower.glb'];
@@ -330,7 +330,7 @@ export class HexBattlefield {
     }
   }
   buildGeometry(){
-    const out=[];this.projected=[];const{width,tiles}=this.state.map;
+    this.projected=[];const{width,tiles}=this.state.map,gl=this.gl;
     this.tileByCoord=new Map(tiles.map(tile=>[tile.x+','+tile.y,tile]));
     const terrainSignature=tiles.map(tile=>tile.terrain+':'+getTileElevation(tile).toFixed(3)+':'+(tile.watercourse?1:0)).join(',');
     if(terrainSignature!==this.surfaceSignature){
@@ -346,15 +346,20 @@ export class HexBattlefield {
       }
       this.riverSegments=buildRiverSegments(tiles,getHexNeighbors,(x,y)=>this.hexCenter(x,y));
       this.hasWater=tiles.some(tile=>tile.terrain==='river'||tile.terrain==='lake'||tile.watercourse===true);
+      const terrainOut=[];
+      this.addContinuousTerrainMesh(terrainOut);
+      for(const tile of tiles){const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(terrainOut,tile,variation);}
+      this.addWaterNetwork(terrainOut);
+      const terrainData=new Float32Array(terrainOut);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,terrainData,gl.STATIC_DRAW);
+      this.terrainVertexCount=terrainOut.length/9;
       this.surfaceSignature=terrainSignature;
     }
-    this.addContinuousTerrainMesh(out);
-    for(const tile of tiles){
-      const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation);
-    }
-    this.addWaterNetwork(out);
-    for(const unit of this.state.units)this.addUnit(out,unit);
-    const data=new Float32Array(out);const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);this.vertexCount=out.length/9;
+    const unitOut=[];
+    for(const unit of this.state.units)this.addUnit(unitOut,unit);
+    const unitData=new Float32Array(unitOut);
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.unitBuffer);gl.bufferData(gl.ARRAY_BUFFER,unitData,gl.DYNAMIC_DRAW);
+    this.unitVertexCount=unitOut.length/9;
   }
   project(x,y,z){const p=mulPoint(this.matrix,[x,y,z]),w=this.overlay.clientWidth,h=this.overlay.clientHeight;return{x:(p.x*.5+.5)*w,y:(1-(p.y*.5+.5))*h};}
   drawOverlay(){
@@ -406,9 +411,11 @@ export class HexBattlefield {
     return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${Object.keys(this.models).length}`;
   }
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
-    const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);const stride=9*4;
-    gl.enableVertexAttribArray(l.pos);gl.vertexAttribPointer(l.pos,3,gl.FLOAT,false,stride,0);gl.enableVertexAttribArray(l.color);gl.vertexAttribPointer(l.color,3,gl.FLOAT,false,stride,12);gl.enableVertexAttribArray(l.normal);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,stride,24);
-    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);if(this.vertexCount)gl.drawArrays(gl.TRIANGLES,0,this.vertexCount);this.drawOverlay();this.ensureWaterAnimation();
+    const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=9*4;
+    gl.enableVertexAttribArray(l.pos);gl.enableVertexAttribArray(l.color);gl.enableVertexAttribArray(l.normal);
+    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);
+    const drawBuffer=(buffer,count)=>{if(!count)return;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(l.pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(l.color,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,stride,24);gl.drawArrays(gl.TRIANGLES,0,count);};
+    drawBuffer(this.buffer,this.terrainVertexCount);drawBuffer(this.unitBuffer,this.unitVertexCount);this.drawOverlay();this.ensureWaterAnimation();
   }
   ensureWaterAnimation(){
     if(!this.hasWater||this.disposed||this.waterAnimationFrame!==null)return;
@@ -425,5 +432,5 @@ export class HexBattlefield {
   animateSpecial(unitId,kind='special',details={}){
     this.specialPulse={unitId,kind,start:performance.now(),targetId:details.targetId,generalId:details.generalId,classSkill:details.classSkill};const start=performance.now();const tick=()=>{if(!this.specialPulse)return;this.render();if(performance.now()-start>1600){this.specialPulse=null;this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
   }
-  dispose(){this.disposed=true;if(this.waterAnimationFrame!==null)cancelAnimationFrame(this.waterAnimationFrame);this.waterAnimationFrame=null;this.resizeObserver?.disconnect();this.gl?.deleteBuffer(this.buffer);this.gl?.deleteProgram(this.program);this.overlay.removeEventListener('pointerdown',()=>{});this.host.replaceChildren();}
+  dispose(){this.disposed=true;if(this.waterAnimationFrame!==null)cancelAnimationFrame(this.waterAnimationFrame);this.waterAnimationFrame=null;this.resizeObserver?.disconnect();this.gl?.deleteBuffer(this.buffer);this.gl?.deleteBuffer(this.unitBuffer);this.gl?.deleteProgram(this.program);this.overlay.removeEventListener('pointerdown',()=>{});this.host.replaceChildren();}
 }
