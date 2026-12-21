@@ -6,6 +6,7 @@ import { createTerrainMaterialMipmaps } from '/shared/terrain-materials.js';
 const MODELS='/assets/models/';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const TAU=Math.PI*2;
+const VERTEX_FLOATS=13;
 function stableNoise(x,y,salt=0){const value=Math.sin((x+1)*127.1+(y+1)*311.7+salt*74.7)*43758.5453;return value-Math.floor(value);}
 function getTileElevation(tile){return Number.isFinite(tile?.elevation)?tile.elevation:(TERRAIN[tile?.terrain]?.height??0);}
 function terrainVertexKey(x,z){return Math.round(x*1000)+':'+Math.round(z*1000);}
@@ -485,14 +486,14 @@ export class HexBattlefield {
       this.addWaterNetwork(terrainOut);
       const terrainData=new Float32Array(terrainOut);
       gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,terrainData,gl.STATIC_DRAW);
-      this.terrainVertexCount=terrainOut.length/9;
+      this.terrainVertexCount=terrainOut.length/VERTEX_FLOATS;
       this.surfaceSignature=terrainSignature;
     }
     const unitOut=[];
     for(const unit of this.state.units)this.addUnit(unitOut,unit);
     const unitData=new Float32Array(unitOut);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.unitBuffer);gl.bufferData(gl.ARRAY_BUFFER,unitData,gl.DYNAMIC_DRAW);
-    this.unitVertexCount=unitOut.length/9;
+    this.unitVertexCount=unitOut.length/VERTEX_FLOATS;
   }
   project(x,y,z){const p=mulPoint(this.matrix,[x,y,z]),w=this.overlay.clientWidth,h=this.overlay.clientHeight;return{x:(p.x*.5+.5)*w,y:(1-(p.y*.5+.5))*h};}
   drawOverlay(){
@@ -544,7 +545,7 @@ export class HexBattlefield {
     return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${Object.keys(this.models).length}`;
   }
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
-    const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=13*4;
+    const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=VERTEX_FLOATS*4;
     gl.enableVertexAttribArray(l.pos);gl.enableVertexAttribArray(l.color);gl.enableVertexAttribArray(l.normal);gl.enableVertexAttribArray(l.biome);gl.enableVertexAttribArray(l.water);
     gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.albedo);gl.uniform1i(l.albedoAtlas,0);

@@ -62,6 +62,10 @@ assert.ok(rendererSource.includes('biome=[-1,-1,-1]'),'non-terrain meshes must c
 assert.ok(fragmentShader.includes('step(0.0,vBiome.r)'),'PBR terrain materials must be gated away from units and structures');
 assert.ok(fragmentShader.includes('varying vec3 vBiome;'),'fragment shader must receive biome masks');
 assert.ok(rendererSource.includes('const stride=13*4;'),'GPU vertex stride must match thirteen float attributes');
+assert.ok(rendererSource.includes('const VERTEX_FLOATS=13;'),'renderer must define the thirteen-float vertex layout');
+assert.ok(rendererSource.includes('this.terrainVertexCount=terrainOut.length/VERTEX_FLOATS;'),'terrain draw count must use the full vertex layout');
+assert.ok(rendererSource.includes('this.unitVertexCount=unitOut.length/VERTEX_FLOATS;'),'troop draw count must use the full vertex layout');
+assert.ok(!rendererSource.includes('terrainOut.length/9')&&!rendererSource.includes('unitOut.length/9'),'no renderer draw count may use the obsolete nine-float layout');
 assert.ok(rendererSource.includes("vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36)"),'biome attribute offset must match vertex layout');
 assert.ok(rendererSource.includes("vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,48)"),'water flag offset must match vertex layout');
 assert.ok(rendererSource.includes("edges.reduce((best,next)=>next.distance<best.distance?next:best,edges[0])"),'coast details must face the nearest map edge');
