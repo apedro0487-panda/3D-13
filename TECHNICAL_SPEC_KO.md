@@ -7,7 +7,7 @@
 - 모델 포맷: 로컬 GLB 2.0
 - UI: 일반 HTML/CSS + Canvas 2D 오버레이
 - 화면 시점: orthographic 사선 카메라
-- 렌더링 최적화: 저폴리 GLB, 지형 메시 배치, 픽셀 비율 상한 1.25
+- 렌더링 최적화: 저폴리 GLB, 지형 메시 배치, 인접 타일 공유 꼭짓점 고도 평균화, 픽셀 비율 상한 1.25
 - 오프라인: 외부 폰트, 외부 스크립트, CDN 모델 로딩 없음
 
 ## 주요 디렉터리
@@ -16,7 +16,7 @@
 - `shared/glb-parser.js`: 로컬 GLB 2.0 메시·정점 색상·노드 변환 파서
 - `shared/generals.js`: 30명 장군 데이터
 - `GENERAL_ROSTER_KO.md`: 장군별 얼굴 묘사·분노 특기·네 가지 지속 특기 명부
-- `shared/rules.js`: 육각 이동, 지형 비용, 전투·특기·장군 배속·AI 규칙
+- `shared/rules.js`: 육각 이동, 시드 기반 지형 지역 생성·타일별 고도, 지형 비용, 전투·특기·장군 배속·AI 규칙
 - `public/hex-renderer.js`: 3D 육각형 지형, GLB 로딩, 부대 진형, 게이지와 시각 효과
 - `public/app.js`: 메뉴, UI, 선택·이동·공격·치유, 싱글/멀티플레이
 - `server.mjs`: 오프라인 LAN 룸 및 정적 파일 제공

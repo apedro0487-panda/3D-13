@@ -4,7 +4,7 @@ export const UNIT_TYPES = {
   lightInfantry: {
     name:'경보병', code:'LI', cost:4, hp:110, move:3, range:1, attack:42, troopSize:10, role:'가벼운 장비와 높은 기동성의 보병',
     activeSkill:{ id:'swift-assault', name:'신속한 강습', description:'기본 공격력의 160% 피해를 준다.', multiplier:1.6, effect:'damage' },
-    passiveSkill:{ id:'woodland-mountain-footwork', name:'험지 기동', description:'숲과 산의 이동력 페널티를 무시한다. 숲에서는 방어력 +10%, 산에서는 공격력 +30%.', effect:'terrainFootwork' },
+    passiveSkill:{ id:'woodland-mountain-footwork', name:'험지 기동', description:'숲과 산에서 이동력 페널티를 무시한다.', effect:'terrainFootwork' },
     model:{ roman:'Roman_Legionary.glb', greek:'Greek_Hoplite.glb' }
   },
   lightArcher: {

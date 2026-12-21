@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   createInitialState,applyGameAction,getReachableMoves,getAttackableTargets,getHexNeighbors,
-  distance,UNIT_TYPES,GENERALS,MAP_SIZES,TERRAIN_PRESETS,getGeneral,getHealableTargets,applyMoraleEffect,getMoraleState
+  distance,UNIT_TYPES,GENERALS,MAP_SIZES,TERRAIN_PRESETS,getGeneral,getHealableTargets,applyMoraleEffect,getMoraleState,terrainAttackModifier,terrainDefenseModifier
 } from '../shared/rules.js';
 
 const state=createInitialState(['로마 테스트','그리스 테스트'],{mapSize:'standard',terrainPreset:'woodland'});
@@ -79,6 +79,20 @@ applyGameAction(state,1,{type:'endTurn'});
 assert.equal(MAP_SIZES.huge.width,30);
 const selectedTerrainState=createInitialState(['로마','그리스'],{mapSize:'small',terrainTypes:['forest','mountain','river']});
 assert.deepEqual([...new Set(selectedTerrainState.map.tiles.map(t=>t.terrain))].sort(),['forest','mountain','plain','river'].sort(),'only selected terrain types plus required plain should appear');
+
+// Stage 2: seeded terrain layout and elevation are deterministic.
+const seededA=createInitialState(['로마','그리스'],{mapSize:'large',terrainPreset:'highlands',seed:42});
+const seededB=createInitialState(['로마','그리스'],{mapSize:'large',terrainPreset:'highlands',seed:42});
+assert.deepEqual(seededA.map.tiles.map(t=>[t.x,t.y,t.terrain,t.elevation]),seededB.map.tiles.map(t=>[t.x,t.y,t.terrain,t.elevation]),'same seed must reproduce terrain and elevations');
+assert.ok(seededA.map.tiles.every(t=>Number.isFinite(t.elevation)),'every tile must have a finite elevation');
+assert.ok(new Set(seededA.map.tiles.map(t=>t.elevation)).size>12,'tile elevations should vary');
+assert.equal(seededA.map.seed,42,'map seed should be preserved');
+
+// Light archer terrain bonuses must not leak to light infantry.
+assert.equal(terrainAttackModifier({type:'lightInfantry'},{terrain:'mountain'}),0,'light infantry must not gain the mountain attack bonus');
+assert.equal(terrainDefenseModifier({type:'lightInfantry'},{terrain:'forest'}),0,'light infantry must not gain the forest defence bonus');
+assert.equal(terrainAttackModifier({type:'lightArcher'},{terrain:'mountain'}),0.30,'light archer gains +30% mountain attack');
+assert.equal(terrainDefenseModifier({type:'lightArcher'},{terrain:'forest'}),0.10,'light archer gains +10% forest defence');
 
 // Healing troop exposes an allied target for its future active command skill.
 const healState=createInitialState();

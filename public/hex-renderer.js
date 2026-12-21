@@ -4,6 +4,9 @@ import { parseGlb } from '/shared/glb-parser.js';
 const MODELS='/assets/models/';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const TAU=Math.PI*2;
+function stableNoise(x,y,salt=0){const value=Math.sin((x+1)*127.1+(y+1)*311.7+salt*74.7)*43758.5453;return value-Math.floor(value);}
+function getTileElevation(tile){return Number.isFinite(tile?.elevation)?tile.elevation:(TERRAIN[tile?.terrain]?.height??0);}
+function terrainVertexKey(x,z){return Math.round(x*1000)+':'+Math.round(z*1000);}
 
 function mat4Identity(){return[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];}
 function mat4Mul(a,b){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;}
@@ -66,8 +69,13 @@ export class HexBattlefield {
   resetCamera(){this.zoom=1;this.pan={x:0,z:0};this.render();}
   hexCenter(x,y){return{x:this.radius*1.5*x,z:Math.sqrt(3)*this.radius*(y+0.5*(Math.round(x)&1))};}
   displayPosition(unit){
-    if(this.movePulse?.unitId===unit.id){const p=this.movePulse,t=clamp((performance.now()-p.start)/p.duration,0,1),e0=TERRAIN[this.state.map.tiles[p.from.y*this.state.map.width+p.from.x]?.terrain]?.height||0,e1=TERRAIN[this.state.map.tiles[p.to.y*this.state.map.width+p.to.x]?.terrain]?.height||0;return{x:p.from.x+(p.to.x-p.from.x)*t,y:p.from.y+(p.to.y-p.from.y)*t,height:e0+(e1-e0)*t};}
-    return{x:unit.x,y:unit.y,height:TERRAIN[this.state.map.tiles[unit.y*this.state.map.width+unit.x]?.terrain]?.height||0};
+    const width=this.state.map.width,tiles=this.state.map.tiles;
+    if(this.movePulse?.unitId===unit.id){
+      const p=this.movePulse,t=clamp((performance.now()-p.start)/p.duration,0,1);
+      const e0=getTileElevation(tiles[p.from.y*width+p.from.x]),e1=getTileElevation(tiles[p.to.y*width+p.to.x]);
+      return{x:p.from.x+(p.to.x-p.from.x)*t,y:p.from.y+(p.to.y-p.from.y)*t,height:e0+(e1-e0)*t};
+    }
+    return{x:unit.x,y:unit.y,height:getTileElevation(tiles[unit.y*width+unit.x])};
   }
   configureCamera(){
     const width=this.state?.map.width||20,height=this.state?.map.height||14,centX=this.radius*1.5*(width-1)/2,centZ=Math.sqrt(3)*this.radius*((height-1)/2+0.25);
@@ -92,31 +100,75 @@ export class HexBattlefield {
   }
   addCone(out,cx,cy,cz,r,h,color,sides=7){const top=[cx,cy+h,cz];for(let i=0;i<sides;i++){const a=i/sides*TAU,b=(i+1)/sides*TAU,p1=[cx+Math.cos(a)*r,cy,cz+Math.sin(a)*r],p2=[cx+Math.cos(b)*r,cy,cz+Math.sin(b)*r];this.addTriangle(out,p1,p2,top,color);this.addTriangle(out,[cx,cy,cz],p2,p1,color.map(v=>v*.72));}}
   addCylinder(out,cx,cy,cz,r,h,color,sides=7,axis='y'){for(let i=0;i<sides;i++){const a=i/sides*TAU,b=(i+1)/sides*TAU;let p1,p2,p3,p4;if(axis==='y'){p1=[cx+Math.cos(a)*r,cy,cz+Math.sin(a)*r];p2=[cx+Math.cos(b)*r,cy,cz+Math.sin(b)*r];p3=[p2[0],cy+h,p2[2]];p4=[p1[0],cy+h,p1[2]];}else{p1=[cx,cy+Math.cos(a)*r,cz+Math.sin(a)*r];p2=[cx,cy+Math.cos(b)*r,cz+Math.sin(b)*r];p3=[cx+h,cy+Math.cos(b)*r,cz+Math.sin(b)*r];p4=[cx+h,cy+Math.cos(a)*r,cz+Math.sin(a)*r];}this.addQuad(out,p1,p2,p3,p4,color);}}
-  addHex(out,x,y,terrain,variation=0){
-    const c=this.hexCenter(x,y),spec=TERRAIN[terrain]||TERRAIN.plain,r=this.radius,h=spec.height,top=palette[terrain]||palette.plain;
-    const col=top.map(v=>clamp(v+(variation-.5)*0.035,0,1));
-    const pts=[];for(let i=0;i<6;i++){const a=(i*60)*Math.PI/180;pts.push([c.x+Math.cos(a)*r,h,c.z+Math.sin(a)*r]);}
+  addRock(out,cx,cy,cz,rx,rz,height,color,seed=0){
+    const base=[],middle=[],sides=6;
+    for(let i=0;i<sides;i++){const a=i/sides*TAU,radial=0.82+stableNoise(i,seed,1)*0.30,midRadial=0.38+stableNoise(i,seed,2)*0.20;base.push([cx+Math.cos(a)*rx*radial,cy,cz+Math.sin(a)*rz*radial]);middle.push([cx+Math.cos(a+0.12)*rx*midRadial+(stableNoise(i,seed,3)-0.5)*rx*0.18,cy+height*0.58,cz+Math.sin(a+0.12)*rz*midRadial]);}
+    const peak=[cx+(stableNoise(seed,2,4)-0.5)*rx*0.48,cy+height,cz+(stableNoise(seed,3,5)-0.5)*rz*0.48];
+    for(let i=0;i<sides;i++){const j=(i+1)%sides,shade=0.82+stableNoise(i,seed,6)*0.30,face=color.map(v=>clamp(v*shade,0,1)),side=color.map(v=>clamp(v*(0.68+stableNoise(i,seed,7)*0.18),0,1));this.addTriangle(out,base[i],base[j],middle[j],side);this.addTriangle(out,base[i],middle[j],middle[i],face);this.addTriangle(out,middle[i],middle[j],peak,color.map(v=>clamp(v*(0.88+stableNoise(i,seed,8)*0.24),0,1)));}
+  }
+  addHex(out,tile,variation=0,cornerHeights=null){
+    const {x,y,terrain}=tile,c=this.hexCenter(x,y),r=this.radius,h=getTileElevation(tile),top=palette[terrain]||palette.plain;
+    const col=top.map(v=>clamp(v+(variation-.5)*0.035,0,1)),pts=[];
+    for(let i=0;i<6;i++){const a=i*Math.PI/3,vertexH=Number.isFinite(cornerHeights?.[i])?cornerHeights[i]:h;pts.push([c.x+Math.cos(a)*r,vertexH,c.z+Math.sin(a)*r]);}
     for(let i=0;i<6;i++)this.addTriangle(out,[c.x,h,c.z],pts[i],pts[(i+1)%6],col);
-    const side=col.map(v=>v*.62);for(let i=0;i<6;i++){const a=pts[i],b=pts[(i+1)%6],aa=[a[0],-0.18,a[2]],bb=[b[0],-0.18,b[2]];this.addQuad(out,a,b,bb,aa,side);}
-    const edge=col.map(v=>Math.min(1,v*1.16+0.06));for(let i=0;i<6;i++){const a=pts[i],b=pts[(i+1)%6];this.addTriangle(out,[a[0],h+0.012,a[2]],[b[0],h+0.012,b[2]],[b[0]*.999,h+0.012,b[2]*.999],edge);}
+    const side=col.map(v=>v*.60);for(let i=0;i<6;i++){const a=pts[i],b=pts[(i+1)%6];this.addQuad(out,a,b,[b[0],-.22,b[2]],[a[0],-.22,a[2]],side);}
+    const edge=col.map(v=>Math.min(1,v*1.13+.055));for(let i=0;i<6;i++){const a=pts[i],b=pts[(i+1)%6];this.addTriangle(out,[a[0],a[1]+.012,a[2]],[b[0],b[1]+.012,b[2]],[b[0]*.999,b[1]+.012,b[2]*.999],edge);}
     if(terrain==='forest'){
-      for(let i=0;i<3;i++){const ox=(Math.sin(x*17+y*7+i*19))*0.48,oz=(Math.cos(x*13+y*11+i*23))*0.48;this.addCylinder(out,c.x+ox,h,c.z+oz,0.10,0.56,[0.29,0.19,0.12],6);this.addCone(out,c.x+ox,h+0.34,c.z+oz,0.42,0.86,[0.14,0.29,0.17],7);this.addCone(out,c.x+ox,h+0.77,c.z+oz,0.30,0.63,[0.19,0.36,0.20],7);}
+      const count=3+Math.floor(stableNoise(x,y,11)*2);
+      for(let i=0;i<count;i++){
+        const angle=stableNoise(x,y,20+i)*TAU,dist=.16+stableNoise(x,y,40+i)*.37,ox=Math.cos(angle)*dist,oz=Math.sin(angle)*dist,treeH=.78+stableNoise(x,y,60+i)*.46,style=Math.floor(stableNoise(x,y,80+i)*3),trunk=.36+treeH*.10;
+        this.addCylinder(out,c.x+ox,h,c.z+oz,.055,treeH*.48,[.28,.17,.10],5);
+        if(style===0){this.addCone(out,c.x+ox,h+trunk*.48,c.z+oz,.31,treeH*.58,[.13,.27,.16],7);this.addCone(out,c.x+ox,h+trunk*.48+treeH*.30,c.z+oz,.22,treeH*.48,[.18,.34,.19],7);}
+        else if(style===1){this.addCone(out,c.x+ox,h+trunk*.55,c.z+oz,.25,treeH*.78,[.16,.31,.17],7);this.addCone(out,c.x+ox,h+trunk*.55+treeH*.36,c.z+oz,.17,treeH*.43,[.20,.38,.21],7);}
+        else{this.addCone(out,c.x+ox,h+trunk*.45,c.z+oz,.34,treeH*.50,[.17,.32,.18],8);this.addCone(out,c.x+ox,h+trunk*.45+treeH*.24,c.z+oz,.25,treeH*.40,[.21,.39,.22],8);}
+      }
+      for(let i=0;i<2;i++){const ox=i?-.62:.62,oz=i?.18:-.20;this.addCone(out,c.x+ox,h,c.z+oz,.12,.17,[.31,.39,.20],5);}
     }
-    if(terrain==='mountain'||terrain==='hill'){
-      const amount=terrain==='mountain'?3:1;
-      for(let i=0;i<amount;i++){const ox=(i-1)*0.38,oz=(i%2?0.18:-0.2),height=terrain==='mountain'?0.9+(i%2)*0.55:0.36;this.addCone(out,c.x+ox,h,c.z+oz,0.58-(i*.08),height,[0.40+i*.02,0.41+i*.02,0.39+i*.02],6);}
+    if(terrain==='mountain'){
+      this.addRock(out,c.x-.34,h,c.z-.10,.48,.49,1.05+stableNoise(x,y,1)*.34,[.43,.45,.44],x*17+y*31+1);
+      this.addRock(out,c.x+.32,h,c.z+.23,.37,.38,.78+stableNoise(x,y,2)*.34,[.48,.49,.47],x*19+y*29+2);
+      this.addRock(out,c.x+.04,h,c.z-.43,.27,.28,.62+stableNoise(x,y,3)*.22,[.54,.54,.51],x*23+y*13+3);
+      this.addRock(out,c.x-.04,h+.42,c.z-.17,.17,.20,.34,[.67,.66,.60],x*7+y*11+4);
+    }else if(terrain==='hill'){
+      this.addRock(out,c.x-.13,h,c.z+.02,.64,.48,.32+stableNoise(x,y,4)*.12,[.47,.45,.30],x*13+y*7+5);
+      this.addRock(out,c.x+.40,h,c.z-.24,.34,.31,.20+stableNoise(x,y,5)*.10,[.49,.46,.31],x*11+y*17+6);
+      for(let i=0;i<3;i++){const ox=(i-1)*.35,oz=.40+stableNoise(x,y,90+i)*.12;this.addCone(out,c.x+ox,h,c.z+oz,.08,.14,[.36,.40,.20],5);}
     }
-    if(terrain==='river'||terrain==='lake'){
-      for(let i=0;i<3;i++){const z=c.z+(i-1)*0.38;this.addQuad(out,[c.x-.50,h+.018,z],[c.x+.45,h+.018,z],[c.x+.45,h+.018,z+.035],[c.x-.50,h+.018,z+.035],[0.42,0.68,0.78]);}
+    if(terrain==='river'){
+      const riverNeighbors=getHexNeighbors(x,y).map(p=>this.tileByCoord?.get(p.x+','+p.y)).filter(t=>t?.terrain==='river');
+      let dx=1,dz=0;
+      if(riverNeighbors.length>=2){let best=0,pair=null;for(let i=0;i<riverNeighbors.length;i++)for(let j=i+1;j<riverNeighbors.length;j++){const a=this.hexCenter(riverNeighbors[i].x,riverNeighbors[i].y),b=this.hexCenter(riverNeighbors[j].x,riverNeighbors[j].y),d=(a.x-b.x)**2+(a.z-b.z)**2;if(d>best){best=d;pair=[a,b];}}if(pair){dx=pair[1].x-pair[0].x;dz=pair[1].z-pair[0].z;}}
+      else if(riverNeighbors.length===1){const next=this.hexCenter(riverNeighbors[0].x,riverNeighbors[0].y);dx=next.x-c.x;dz=next.z-c.z;}
+      const length=Math.hypot(dx,dz)||1;dx/=length;dz/=length;const px=-dz,pz=dx,end=r*.91,half=r*.19,waterY=h+.035;
+      const a=[c.x-dx*end+px*half,waterY,c.z-dz*end+pz*half],b=[c.x+dx*end+px*half,waterY,c.z+dz*end+pz*half],d=[c.x+dx*end-px*half,waterY,c.z+dz*end-pz*half],e=[c.x-dx*end-px*half,waterY,c.z-dz*end-pz*half];
+      this.addQuad(out,a,b,d,e,[.10,.34,.48]);
+      for(const t of [-.22,.24]){const cx=c.x+dx*end*t,cz=c.z+dz*end*t;this.addQuad(out,[cx-px*.13,waterY+.008,cz-pz*.13],[cx+px*.13,waterY+.008,cz+pz*.13],[cx+px*.13+dx*.045,waterY+.008,cz+pz*.13+dz*.045],[cx-px*.13+dx*.045,waterY+.008,cz-pz*.13+dz*.045],[.40,.64,.68]);}
+    }
+    if(terrain==='lake'){
+      const waterY=h+.025,points=[];for(let i=0;i<10;i++){const a=i/10*TAU,warp=.94+stableNoise(x,y,100+i)*.09;points.push([c.x+Math.cos(a)*r*.72*warp,waterY,c.z+Math.sin(a)*r*.54*warp]);}
+      for(let i=0;i<points.length;i++)this.addTriangle(out,[c.x,waterY,c.z],points[i],points[(i+1)%points.length],[.12,.34,.49]);
+      for(let i=0;i<3;i++){const ox=(i-1)*.24;this.addQuad(out,[c.x+ox-.10,waterY+.01,c.z-.04],[c.x+ox+.10,waterY+.01,c.z-.04],[c.x+ox+.10,waterY+.01,c.z-.015],[c.x+ox-.10,waterY+.01,c.z-.015],[.42,.65,.68]);}
     }
     if(terrain==='road'){
-      this.addQuad(out,[c.x-.75,h+.02,c.z-.14],[c.x+.75,h+.02,c.z-.14],[c.x+.75,h+.02,c.z+.14],[c.x-.75,h+.02,c.z+.14],[0.57,0.48,0.34]);
+      this.addQuad(out,[c.x-.77,h+.035,c.z-.13],[c.x+.77,h+.035,c.z-.13],[c.x+.77,h+.035,c.z+.13],[c.x-.77,h+.035,c.z+.13],[.55,.47,.34]);
+      for(let i=0;i<5;i++){const ox=(i-2)*.28;this.addBox(out,c.x+ox,h+.055,c.z,.19,.035,.20,[.62,.55,.42]);}
     }
-    if(terrain==='urban'||terrain==='fort'||terrain==='ruins'){
-      const wall=terrain==='fort'?[0.62,0.60,0.52]:[0.55,0.50,0.42];
-      this.addBox(out,c.x-.54,h+.18,c.z-.42,.28,.36,.28,wall);this.addBox(out,c.x+.48,h+.18,c.z-.42,.28,.36,.28,wall);this.addBox(out,c.x-.54,h+.18,c.z+.42,.28,.36,.28,wall);this.addBox(out,c.x+.48,h+.18,c.z+.42,.28,.36,.28,wall);
-      this.addBox(out,c.x,h+.10,c.z,.86,.20,.75,[0.61,0.53,0.39]);
-      if(terrain==='fort'){this.addBox(out,c.x,h+.45,c.z-.38,1.35,.48,.18,[0.60,0.59,0.52]);this.addBox(out,c.x,h+.7,c.z-.38,.34,.1,.3,[0.46,0.43,0.38]);}
+    if(terrain==='fort'){
+      const stone=[.57,.55,.48],pale=[.67,.64,.55];
+      this.addBox(out,c.x,h+.22,c.z-.43,.98,.30,.14,stone);this.addBox(out,c.x,h+.22,c.z+.43,.98,.30,.14,stone);
+      this.addBox(out,c.x-.48,h+.22,c.z,.14,.30,.82,stone);this.addBox(out,c.x+.48,h+.22,c.z,.14,.30,.82,stone);
+      for(const [ox,oz] of [[-.48,-.43],[.48,-.43],[-.48,.43],[.48,.43]]){this.addCylinder(out,c.x+ox,h+.05,c.z+oz,.15,.78,stone,8);this.addCylinder(out,c.x+ox,h+.79,c.z+oz,.17,.12,pale,8);}
+      this.addBox(out,c.x,h+.29,c.z,.38,.48,.34,[.60,.57,.49]);this.addBox(out,c.x,h+.55,c.z,.48,.08,.43,pale);this.addBox(out,c.x,h+.12,c.z+.51,.22,.22,.10,[.30,.25,.19]);
+    }else if(terrain==='urban'){
+      const stone=[.59,.54,.44],roof=[.48,.41,.32];
+      this.addBox(out,c.x-.25,h+.17,c.z-.22,.43,.34,.42,stone);this.addBox(out,c.x-.25,h+.36,c.z-.22,.48,.07,.47,roof);
+      this.addBox(out,c.x+.30,h+.13,c.z+.17,.40,.26,.38,[.64,.59,.49]);this.addBox(out,c.x+.30,h+.29,c.z+.17,.45,.06,.43,roof);
+      this.addCylinder(out,c.x-.22,h+.39,c.z+.42,.045,.36,[.72,.68,.58],6);this.addCylinder(out,c.x+.05,h+.39,c.z+.42,.045,.36,[.72,.68,.58],6);
+    }else if(terrain==='ruins'){
+      const stone=[.56,.51,.42];
+      this.addBox(out,c.x-.33,h+.16,c.z-.20,.58,.20,.13,stone,.10);this.addBox(out,c.x+.25,h+.13,c.z+.29,.42,.16,.12,stone,-.16);
+      this.addCylinder(out,c.x-.38,h+.06,c.z+.28,.085,.48,[.66,.61,.51],7);this.addCylinder(out,c.x+.34,h+.05,c.z-.31,.075,.36,[.61,.56,.47],7);
+      this.addBox(out,c.x+.02,h+.30,c.z-.12,.13,.12,.30,[.65,.60,.50],.22);
     }
   }
   addTemplate(out,template,cx,cy,cz,scale=1,yaw=0,tint=[1,1,1],profile=null){
@@ -218,7 +270,11 @@ export class HexBattlefield {
   }
   buildGeometry(){
     const out=[];this.projected=[];const{width,height,tiles}=this.state.map;
-    for(const tile of tiles){const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile.x,tile.y,tile.terrain,variation);}
+    this.tileByCoord=new Map(tiles.map(tile=>[tile.x+','+tile.y,tile]));
+    const samples=new Map();
+    for(const tile of tiles){const c=this.hexCenter(tile.x,tile.y),e=getTileElevation(tile);for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius,key=terrainVertexKey(vx,vz);if(!samples.has(key))samples.set(key,[]);samples.get(key).push(e);}}
+    this.cornerHeightMap=new Map();for(const [key,values] of samples)this.cornerHeightMap.set(key,values.reduce((sum,value)=>sum+value,0)/values.length);
+    for(const tile of tiles){const c=this.hexCenter(tile.x,tile.y),corners=[];for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius;corners.push(this.cornerHeightMap.get(terrainVertexKey(vx,vz))??getTileElevation(tile));}const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation,corners);}
     for(const unit of this.state.units)this.addUnit(out,unit);
     const data=new Float32Array(out);const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);this.vertexCount=out.length/9;
   }
@@ -227,7 +283,7 @@ export class HexBattlefield {
     const ctx=this.ctx,w=this.overlay.clientWidth,h=this.overlay.clientHeight;if(!ctx)return;ctx.clearRect(0,0,w,h);this.projected=[];
     const reachable=new Set((this.reachable||[]).map(p=>`${p.x},${p.y}`)),targets=new Set((this.targets||[]).map(u=>`${u.x},${u.y}`)),selected=this.selection;
     for(const tile of this.state.map.tiles){
-      const c=this.hexCenter(tile.x,tile.y),e=TERRAIN[tile.terrain]?.height||0,poly=[];for(let i=0;i<6;i++){const a=i*Math.PI/3;poly.push(this.project(c.x+Math.cos(a)*this.radius*.92,e+.06,c.z+Math.sin(a)*this.radius*.92));}
+      const c=this.hexCenter(tile.x,tile.y),e=getTileElevation(tile),poly=[];for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius,corner=this.cornerHeightMap?.get(terrainVertexKey(vx,vz))??e;poly.push(this.project(c.x+Math.cos(a)*this.radius*.92,corner+.06,c.z+Math.sin(a)*this.radius*.92));}
       const key=`${tile.x},${tile.y}`,isMove=reachable.has(key),isTarget=targets.has(key),isSelected=selected&&selected.x===tile.x&&selected.y===tile.y;
       if(isMove||isTarget||isSelected){ctx.beginPath();poly.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=isSelected?'rgba(246,220,126,.23)':isTarget?(this.targetMode==='heal'?'rgba(50,235,130,.22)':'rgba(255,66,50,.24)'):'rgba(34,161,255,.25)';ctx.fill();ctx.lineWidth=isSelected?3:2.5;ctx.strokeStyle=isSelected?'#ffe89a':isTarget?(this.targetMode==='heal'?'#63ff9c':'#ff6657'):'#4bbaff';ctx.shadowColor=ctx.strokeStyle;ctx.shadowBlur=9;ctx.stroke();ctx.shadowBlur=0;}
       if(tile.objective){const p=this.project(c.x,e+.10,c.z);ctx.fillStyle='#ffe0a2';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText('✦',p.x,p.y+4);}
@@ -248,10 +304,10 @@ export class HexBattlefield {
     if(this.specialPulse){
       const pulse=this.specialPulse,unit=this.state.units.find(u=>u.id===pulse.unitId),elapsed=performance.now()-(pulse.start||performance.now());
       if(unit){
-        const c=this.hexCenter(unit.x,unit.y),e=TERRAIN[this.state.map.tiles[unit.y*this.state.map.width+unit.x]?.terrain]?.height||0,p=this.project(c.x,e+.12,c.z),progress=clamp(elapsed/1450,0,1),r=18+progress*68;
+        const c=this.hexCenter(unit.x,unit.y),e=getTileElevation(this.state.map.tiles[unit.y*this.state.map.width+unit.x]),p=this.project(c.x,e+.12,c.z),progress=clamp(elapsed/1450,0,1),r=18+progress*68;
         const color=pulse.kind==='heal-special'?'#65ff9a':pulse.classSkill==='fire-arrows'?'#ff8b38':'#ffe28b';ctx.save();ctx.globalAlpha=1-progress*.7;ctx.strokeStyle=color;ctx.lineWidth=4;ctx.shadowColor=color;ctx.shadowBlur=22;ctx.beginPath();ctx.arc(p.x,p.y,r,0,TAU);ctx.stroke();ctx.lineWidth=2;ctx.strokeStyle=pulse.kind==='heal-special'?'#e1ffe8':'#fff4c5';
         for(let i=0;i<12;i++){const a=i/12*TAU+elapsed*.002,inner=12+progress*12,outer=inner+10+Math.sin(elapsed*.01+i)*5;ctx.beginPath();ctx.moveTo(p.x+Math.cos(a)*inner,p.y+Math.sin(a)*inner);ctx.lineTo(p.x+Math.cos(a)*outer,p.y+Math.sin(a)*outer);ctx.stroke();}
-        if(pulse.targetId){const target=this.state.units.find(u=>u.id===pulse.targetId);if(target){const tc=this.hexCenter(target.x,target.y),te=TERRAIN[this.state.map.tiles[target.y*this.state.map.width+target.x]?.terrain]?.height||0,tp=this.project(tc.x,te+.1,tc.z);ctx.strokeStyle='#ff614d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(tp.x,tp.y,18+progress*22,0,TAU);ctx.stroke();ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(tp.x,tp.y);ctx.stroke();}}
+        if(pulse.targetId){const target=this.state.units.find(u=>u.id===pulse.targetId);if(target){const tc=this.hexCenter(target.x,target.y),te=getTileElevation(this.state.map.tiles[target.y*this.state.map.width+target.x]),tp=this.project(tc.x,te+.1,tc.z);ctx.strokeStyle='#ff614d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(tp.x,tp.y,18+progress*22,0,TAU);ctx.stroke();ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(tp.x,tp.y);ctx.stroke();}}
         ctx.shadowBlur=0;ctx.fillStyle=pulse.kind==='heal-special'?'#b8ffd0':'#ffe8b1';ctx.font='bold 11px sans-serif';ctx.textAlign='center';const general=this.state.generals?.find(g=>g.id===pulse.generalId);ctx.fillText(general?.activeSkill?.name||'COMMANDER SKILL',p.x,p.y-40-progress*18);ctx.restore();
       }
     }
@@ -266,7 +322,7 @@ export class HexBattlefield {
   geometryKey(){
     if(!this.state)return '';
     const units=this.state.units.map(u=>`${u.id}:${u.type}:${u.owner}:${u.x},${u.y}:${u.hp}:${u.troopCount}:${u.generalId||''}:${u.rage||0}:${(u.moraleUp||[]).length}:${(u.moraleDown||[]).length}:${u.confusion?1:0}`).join('|');
-    const terrain=this.state.map.tiles.map(t=>t.terrain).join(',');
+    const terrain=this.state.map.tiles.map(t=>t.terrain+':'+getTileElevation(t).toFixed(3)).join(',');
     const moveStep=this.movePulse?Math.floor((performance.now()-this.movePulse.start)/35):0;
     const specialStep=this.specialPulse?Math.floor((performance.now()-this.specialPulse.start)/140):0;
     return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${Object.keys(this.models).length}`;
