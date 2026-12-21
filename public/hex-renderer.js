@@ -34,7 +34,64 @@ async function loadGlb(url){
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 function createProgram(gl){
   const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;uniform mat4 uViewProjection;uniform float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=step(0.10,aColor.b-aColor.r)*step(0.06,aColor.b-aColor.g);vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vWorld=aPosition;vWater=wet;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
-  const fs=`precision mediump float;varying vec3 vColor;varying vec3 vNormal;varying vec3 vWorld;varying float vFog;varying float vWater;uniform vec3 uLight;uniform vec3 uFogColor;uniform float uTime;float hash12(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);float a=hash12(i),b=hash12(i+vec2(1.0,0.0)),c=hash12(i+vec2(0.0,1.0)),d=hash12(i+vec2(1.0,1.0));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}void main(){float broad=noise2(vWorld.xz*0.82),mid=noise2(vWorld.xz*5.4),grain=noise2(vWorld.xz*27.0);float groundVariation=(broad-0.5)*0.13+(mid-0.5)*0.085+(grain-0.5)*0.055;vec3 landColor=vColor*(1.0+groundVariation);float flow=0.5+0.5*sin((vWorld.x+vWorld.z*0.65)*3.1-uTime*2.7);float shimmer=noise2(vWorld.xz*1.45+vec2(uTime*0.09,-uTime*0.06));float highlight=smoothstep(0.72,0.96,flow*0.55+shimmer*0.45);vec3 waterColor=vColor*(0.91+shimmer*0.14)+vec3(0.18,0.22,0.20)*highlight*0.20;vec3 surface=mix(landColor,waterColor,vWater);float d=max(dot(normalize(vNormal),normalize(uLight)),0.0);float light=0.56+0.48*d;vec3 color=surface*light;color=mix(color,uFogColor,vFog);gl_FragColor=vec4(color,1.0);}`;
+  const fs=`precision mediump float;
+varying vec3 vColor;
+varying vec3 vNormal;
+varying vec3 vWorld;
+varying float vFog;
+varying float vWater;
+uniform vec3 uLight;
+uniform vec3 uFogColor;
+uniform float uTime;
+
+float hash12(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise2(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.0-2.0*f);
+  float a=hash12(i),b=hash12(i+vec2(1.0,0.0));
+  float c=hash12(i+vec2(0.0,1.0)),d=hash12(i+vec2(1.0,1.0));
+  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+float fbm2(vec2 p){
+  return (noise2(p)*0.5+noise2(p*2.02+vec2(17.0,9.2))*0.25+noise2(p*4.03+vec2(31.0,27.0))*0.125)/0.875;
+}
+void main(){
+  vec2 world=vWorld.xz;
+  vec2 warp=vec2(fbm2(world*0.18+vec2(13.1,4.7)),fbm2(world*0.18+vec2(41.7,22.3)));
+  vec2 p=world+warp*1.55;
+  float macro=fbm2(p*0.22);
+  float patch=fbm2(p*1.35);
+  float soilDetail=fbm2(p*7.8);
+  float grain=noise2(p*34.0);
+  float sandLines=0.5+0.5*sin(p.x*7.0+p.y*1.5+macro*7.0+(noise2(p*2.0)-0.5)*2.0);
+
+  float greenery=clamp((vColor.g-vColor.r)*4.2,0.0,0.78);
+  float sandy=clamp((vColor.r-vColor.b)*3.1,0.0,0.95);
+  float stony=clamp(1.0-abs(vColor.r-vColor.g)*2.6-abs(vColor.g-vColor.b)*2.2,0.0,0.95);
+  float grassPatch=greenery*smoothstep(0.31,0.74,patch+macro*0.24);
+  vec3 soilColor=mix(vec3(0.17,0.13,0.085),vec3(0.31,0.22,0.13),soilDetail);
+  vec3 grassColor=mix(vec3(0.11,0.19,0.09),vec3(0.29,0.37,0.17),patch);
+  grassColor+=vec3(0.035,0.045,0.02)*smoothstep(0.76,0.96,grain);
+  vec3 sandColor=mix(vec3(0.51,0.40,0.25),vec3(0.76,0.65,0.44),sandLines);
+  vec3 stoneColor=mix(vec3(0.27,0.27,0.25),vec3(0.54,0.53,0.49),soilDetail);
+  vec3 landColor=mix(vColor,soilColor,0.20);
+  landColor=mix(landColor,grassColor,grassPatch*0.55);
+  landColor=mix(landColor,sandColor,sandy*0.48);
+  landColor=mix(landColor,stoneColor,stony*0.48);
+  float groundVariation=0.94+macro*0.12+(grain-0.5)*0.075;
+  landColor*=groundVariation;
+
+  float flow=0.5+0.5*sin((vWorld.x+vWorld.z*0.65)*3.1-uTime*2.7);
+  float shimmer=fbm2(vWorld.xz*1.45+vec2(uTime*0.09,-uTime*0.06));
+  float highlight=smoothstep(0.72,0.96,flow*0.55+shimmer*0.45);
+  vec3 waterColor=vColor*(0.91+shimmer*0.14)+vec3(0.18,0.22,0.20)*highlight*0.20;
+  vec3 surface=mix(landColor,waterColor,vWater);
+  float diffuse=max(dot(normalize(vNormal),normalize(uLight)),0.0);
+  float light=0.56+0.48*diffuse;
+  vec3 color=surface*light;
+  color=mix(color,uFogColor,vFog);
+  gl_FragColor=vec4(color,1.0);
+}`;
   const p=gl.createProgram();gl.attachShader(p,compile(gl,gl.VERTEX_SHADER,vs));gl.attachShader(p,compile(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;
 }
 
