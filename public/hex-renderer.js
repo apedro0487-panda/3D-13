@@ -1,5 +1,6 @@
 import { TERRAIN, UNIT_TYPES, getHexNeighbors } from '/shared/rules.js';
 import { parseGlb } from '/shared/glb-parser.js';
+import { createTerrainField, buildRiverSegments } from '/shared/terrain-surface.js';
 
 const MODELS='/assets/models/';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -32,13 +33,13 @@ async function loadGlb(url){
 
 function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 function createProgram(gl){
-  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;uniform mat4 uViewProjection;varying vec3 vColor;varying vec3 vNormal;varying float vFog;void main(){vec4 clip=uViewProjection*vec4(aPosition,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
-  const fs=`precision mediump float;varying vec3 vColor;varying vec3 vNormal;varying float vFog;uniform vec3 uLight;uniform vec3 uFogColor;void main(){float d=max(dot(normalize(vNormal),normalize(uLight)),0.0);float light=0.56+0.48*d;vec3 color=vColor*light;color=mix(color,uFogColor,vFog);gl_FragColor=vec4(color,1.0);}`;
+  const vs=`attribute vec3 aPosition;attribute vec3 aColor;attribute vec3 aNormal;uniform mat4 uViewProjection;uniform float uTime;varying vec3 vColor;varying vec3 vNormal;varying vec3 vWorld;varying float vFog;varying float vWater;void main(){float wet=step(0.10,aColor.b-aColor.r)*step(0.06,aColor.b-aColor.g);vec3 p=aPosition;p.y+=wet*0.006*sin(p.x*1.8+uTime*1.4)*cos(p.z*2.1-uTime*1.1);vec4 clip=uViewProjection*vec4(p,1.0);gl_Position=clip;vColor=aColor;vNormal=aNormal;vWorld=aPosition;vWater=wet;vFog=clamp((clip.z/clip.w+0.2)*0.45,0.0,0.62);}`;
+  const fs=`precision mediump float;varying vec3 vColor;varying vec3 vNormal;varying vec3 vWorld;varying float vFog;varying float vWater;uniform vec3 uLight;uniform vec3 uFogColor;uniform float uTime;float hash12(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);float a=hash12(i),b=hash12(i+vec2(1.0,0.0)),c=hash12(i+vec2(0.0,1.0)),d=hash12(i+vec2(1.0,1.0));return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}void main(){float broad=noise2(vWorld.xz*0.82),mid=noise2(vWorld.xz*5.4),grain=noise2(vWorld.xz*27.0);float groundVariation=(broad-0.5)*0.13+(mid-0.5)*0.085+(grain-0.5)*0.055;vec3 landColor=vColor*(1.0+groundVariation);float flow=0.5+0.5*sin((vWorld.x+vWorld.z*0.65)*3.1-uTime*2.7);float shimmer=noise2(vWorld.xz*1.45+vec2(uTime*0.09,-uTime*0.06));float highlight=smoothstep(0.72,0.96,flow*0.55+shimmer*0.45);vec3 waterColor=vColor*(0.91+shimmer*0.14)+vec3(0.18,0.22,0.20)*highlight*0.20;vec3 surface=mix(landColor,waterColor,vWater);float d=max(dot(normalize(vNormal),normalize(uLight)),0.0);float light=0.56+0.48*d;vec3 color=surface*light;color=mix(color,uFogColor,vFog);gl_FragColor=vec4(color,1.0);}`;
   const p=gl.createProgram();gl.attachShader(p,compile(gl,gl.VERTEX_SHADER,vs));gl.attachShader(p,compile(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;
 }
 
 const palette={
-  plain:[0.34,0.43,0.28],forest:[0.17,0.33,0.20],hill:[0.48,0.45,0.29],mountain:[0.48,0.50,0.49],river:[0.18,0.39,0.54],lake:[0.14,0.34,0.52],coast:[0.69,0.60,0.40],desert:[0.73,0.59,0.36],road:[0.48,0.40,0.29],urban:[0.55,0.48,0.38],fort:[0.57,0.54,0.46],ruins:[0.52,0.46,0.36]
+  plain:[0.34,0.43,0.28],forest:[0.17,0.33,0.20],hill:[0.48,0.45,0.29],mountain:[0.48,0.50,0.49],river:[0.34,0.42,0.29],lake:[0.37,0.44,0.31],coast:[0.69,0.60,0.40],desert:[0.73,0.59,0.36],road:[0.48,0.40,0.29],urban:[0.55,0.48,0.38],fort:[0.57,0.54,0.46],ruins:[0.52,0.46,0.36]
 };
 const factionTint={0:[1.0,0.82,0.74],1:[0.73,0.84,1.0]};
 
@@ -51,8 +52,8 @@ export class HexBattlefield {
     this.ctx=this.overlay.getContext('2d');
     this.gl=this.glCanvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'})||this.glCanvas.getContext('experimental-webgl');
     if(!this.gl)throw new Error('이 PC에서 WebGL을 사용할 수 없습니다.');
-    this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor')};
-    this.buffer=this.gl.createBuffer();this.vertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
+    this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime')};
+    this.buffer=this.gl.createBuffer();this.vertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
   }
   async loadAssets(){
     const names=['Roman_Legionary.glb','Greek_Hoplite.glb','Greek_Commander.glb','Roman_Centurion.glb','Roman_Standard_Bearer.glb','Greek_Archer.glb','Roman_Archer.glb','Roman_Catapult.glb','Roman_Ballista.glb','Greek_Temple.glb','Roman_Fort_Gate.glb','Army_Tent.glb','Tree_and_Rocks.glb','Battering_Ram.glb','Siege_Tower.glb'];
@@ -72,10 +73,10 @@ export class HexBattlefield {
     const width=this.state.map.width,tiles=this.state.map.tiles;
     if(this.movePulse?.unitId===unit.id){
       const p=this.movePulse,t=clamp((performance.now()-p.start)/p.duration,0,1);
-      const e0=getTileElevation(tiles[p.from.y*width+p.from.x]),e1=getTileElevation(tiles[p.to.y*width+p.to.x]);
+      const e0=this.surfaceCenterHeightMap.get(p.from.y*width+p.from.x)??getTileElevation(tiles[p.from.y*width+p.from.x]),e1=this.surfaceCenterHeightMap.get(p.to.y*width+p.to.x)??getTileElevation(tiles[p.to.y*width+p.to.x]);
       return{x:p.from.x+(p.to.x-p.from.x)*t,y:p.from.y+(p.to.y-p.from.y)*t,height:e0+(e1-e0)*t};
     }
-    return{x:unit.x,y:unit.y,height:getTileElevation(tiles[unit.y*width+unit.x])};
+    return{x:unit.x,y:unit.y,height:this.surfaceCenterHeightMap.get(unit.y*width+unit.x)??getTileElevation(tiles[unit.y*width+unit.x])};
   }
   configureCamera(){
     const width=this.state?.map.width||20,height=this.state?.map.height||14,centX=this.radius*1.5*(width-1)/2,centZ=Math.sqrt(3)*this.radius*((height-1)/2+0.25);
@@ -93,6 +94,19 @@ export class HexBattlefield {
     let n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],l=Math.hypot(...n)||1;n=n.map(v=>v/l);
     for(const p of [a,b,c])out.push(p[0],p[1],p[2],color[0],color[1],color[2],n[0],n[1],n[2]);
   }
+  terrainVertexAttributes(x,z){
+    const key=terrainVertexKey(x,z),cached=this.surfaceVertexCache.get(key);if(cached)return cached;
+    const sample=this.surfaceField.sample(x,z),step=this.radius*0.11;
+    const dx=(this.surfaceField.sample(x+step,z).height-this.surfaceField.sample(x-step,z).height)/(2*step);
+    const dz=(this.surfaceField.sample(x,z+step).height-this.surfaceField.sample(x,z-step).height)/(2*step);
+    let normal=[-dx,1,-dz],length=Math.hypot(...normal)||1;normal=normal.map(v=>v/length);
+    const variation=0.978+(stableNoise(Math.round(x*1.8),Math.round(z*1.8),91)-0.5)*0.045;
+    const color=sample.color.map(v=>clamp(v*variation,0,1));
+    const attributes={x,y:sample.height,z,color,normal};this.surfaceVertexCache.set(key,attributes);return attributes;
+  }
+  addTerrainTriangle(out,a,b,c){
+    for(const p of [a,b,c]){const v=this.terrainVertexAttributes(p[0],p[2]);out.push(v.x,v.y,v.z,v.color[0],v.color[1],v.color[2],v.normal[0],v.normal[1],v.normal[2]);}
+  }
   addQuad(out,a,b,c,d,color){this.addTriangle(out,a,b,c,color);this.addTriangle(out,a,c,d,color);}
   addBox(out,cx,cy,cz,sx,sy,sz,color,yaw=0){
     const pts=[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,.5,-.5],[-.5,.5,-.5],[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]].map(([x,y,z])=>{x*=sx;y*=sy;z*=sz;return[cx+x*Math.cos(yaw)-z*Math.sin(yaw),cy+y,cz+x*Math.sin(yaw)+z*Math.cos(yaw)];});
@@ -107,12 +121,10 @@ export class HexBattlefield {
     for(let i=0;i<sides;i++){const j=(i+1)%sides,shade=0.82+stableNoise(i,seed,6)*0.30,face=color.map(v=>clamp(v*shade,0,1)),side=color.map(v=>clamp(v*(0.68+stableNoise(i,seed,7)*0.18),0,1));this.addTriangle(out,base[i],base[j],middle[j],side);this.addTriangle(out,base[i],middle[j],middle[i],face);this.addTriangle(out,middle[i],middle[j],peak,color.map(v=>clamp(v*(0.88+stableNoise(i,seed,8)*0.24),0,1)));}
   }
   addHex(out,tile,variation=0,cornerHeights=null){
-    const {x,y,terrain}=tile,c=this.hexCenter(x,y),r=this.radius,h=getTileElevation(tile),top=palette[terrain]||palette.plain;
-    const col=top.map(v=>clamp(v+(variation-.5)*0.035,0,1)),pts=[];
+    const {x,y,terrain}=tile,c=this.hexCenter(x,y),r=this.radius,h=this.surfaceCenterHeightMap.get(y*this.state.map.width+x)??getTileElevation(tile),pts=[];
     for(let i=0;i<6;i++){const a=i*Math.PI/3,vertexH=Number.isFinite(cornerHeights?.[i])?cornerHeights[i]:h;pts.push([c.x+Math.cos(a)*r,vertexH,c.z+Math.sin(a)*r]);}
-    for(let i=0;i<6;i++)this.addTriangle(out,[c.x,h,c.z],pts[i],pts[(i+1)%6],col);
-    const side=col.map(v=>v*.60);for(let i=0;i<6;i++){const a=pts[i],b=pts[(i+1)%6];this.addQuad(out,a,b,[b[0],-.22,b[2]],[a[0],-.22,a[2]],side);}
-    const edge=col.map(v=>Math.min(1,v*1.13+.055));for(let i=0;i<6;i++){const a=pts[i],b=pts[(i+1)%6];this.addTriangle(out,[a[0],a[1]+.012,a[2]],[b[0],b[1]+.012,b[2]],[b[0]*.999,b[1]+.012,b[2]*.999],edge);}
+    const center=[c.x,h,c.z];
+    for(let i=0;i<6;i++)this.addTerrainTriangle(out,center,pts[i],pts[(i+1)%6]);
     if(terrain==='forest'){
       const count=3+Math.floor(stableNoise(x,y,11)*2);
       for(let i=0;i<count;i++){
@@ -133,21 +145,6 @@ export class HexBattlefield {
       this.addRock(out,c.x-.13,h,c.z+.02,.64,.48,.32+stableNoise(x,y,4)*.12,[.47,.45,.30],x*13+y*7+5);
       this.addRock(out,c.x+.40,h,c.z-.24,.34,.31,.20+stableNoise(x,y,5)*.10,[.49,.46,.31],x*11+y*17+6);
       for(let i=0;i<3;i++){const ox=(i-1)*.35,oz=.40+stableNoise(x,y,90+i)*.12;this.addCone(out,c.x+ox,h,c.z+oz,.08,.14,[.36,.40,.20],5);}
-    }
-    if(terrain==='river'){
-      const riverNeighbors=getHexNeighbors(x,y).map(p=>this.tileByCoord?.get(p.x+','+p.y)).filter(t=>t?.terrain==='river');
-      let dx=1,dz=0;
-      if(riverNeighbors.length>=2){let best=0,pair=null;for(let i=0;i<riverNeighbors.length;i++)for(let j=i+1;j<riverNeighbors.length;j++){const a=this.hexCenter(riverNeighbors[i].x,riverNeighbors[i].y),b=this.hexCenter(riverNeighbors[j].x,riverNeighbors[j].y),d=(a.x-b.x)**2+(a.z-b.z)**2;if(d>best){best=d;pair=[a,b];}}if(pair){dx=pair[1].x-pair[0].x;dz=pair[1].z-pair[0].z;}}
-      else if(riverNeighbors.length===1){const next=this.hexCenter(riverNeighbors[0].x,riverNeighbors[0].y);dx=next.x-c.x;dz=next.z-c.z;}
-      const length=Math.hypot(dx,dz)||1;dx/=length;dz/=length;const px=-dz,pz=dx,end=r*.91,half=r*.19,waterY=h+.035;
-      const a=[c.x-dx*end+px*half,waterY,c.z-dz*end+pz*half],b=[c.x+dx*end+px*half,waterY,c.z+dz*end+pz*half],d=[c.x+dx*end-px*half,waterY,c.z+dz*end-pz*half],e=[c.x-dx*end-px*half,waterY,c.z-dz*end-pz*half];
-      this.addQuad(out,a,b,d,e,[.10,.34,.48]);
-      for(const t of [-.22,.24]){const cx=c.x+dx*end*t,cz=c.z+dz*end*t;this.addQuad(out,[cx-px*.13,waterY+.008,cz-pz*.13],[cx+px*.13,waterY+.008,cz+pz*.13],[cx+px*.13+dx*.045,waterY+.008,cz+pz*.13+dz*.045],[cx-px*.13+dx*.045,waterY+.008,cz-pz*.13+dz*.045],[.40,.64,.68]);}
-    }
-    if(terrain==='lake'){
-      const waterY=h+.025,points=[];for(let i=0;i<10;i++){const a=i/10*TAU,warp=.94+stableNoise(x,y,100+i)*.09;points.push([c.x+Math.cos(a)*r*.72*warp,waterY,c.z+Math.sin(a)*r*.54*warp]);}
-      for(let i=0;i<points.length;i++)this.addTriangle(out,[c.x,waterY,c.z],points[i],points[(i+1)%points.length],[.12,.34,.49]);
-      for(let i=0;i<3;i++){const ox=(i-1)*.24;this.addQuad(out,[c.x+ox-.10,waterY+.01,c.z-.04],[c.x+ox+.10,waterY+.01,c.z-.04],[c.x+ox+.10,waterY+.01,c.z-.015],[c.x+ox-.10,waterY+.01,c.z-.015],[.42,.65,.68]);}
     }
     if(terrain==='coast'){
       const side=y===0?-1:y===this.state.map.height-1?1:(stableNoise(x,y,44)>.5?1:-1),shoreZ=c.z+side*.66;
@@ -280,13 +277,64 @@ export class HexBattlefield {
       }
     }
   }
+  addWaterNetwork(out){
+    const waterColor=[0.075,0.29,0.43],tiles=this.state.map.tiles;
+    for(const segment of this.riverSegments){
+      const dx=segment.end.x-segment.start.x,dz=segment.end.z-segment.start.z,length=Math.hypot(dx,dz)||1,ux=dx/length,uz=dz/length,px=-uz,pz=ux;
+      const half=this.radius*(0.215+stableNoise(segment.from.x,segment.from.y,31)*0.025);
+      const point=(x,z)=>[x,this.surfaceField.sample(x,z).height+0.038,z];
+      const a=point(segment.start.x+px*half,segment.start.z+pz*half),b=point(segment.end.x+px*half,segment.end.z+pz*half),c=point(segment.end.x-px*half,segment.end.z-pz*half),d=point(segment.start.x-px*half,segment.start.z-pz*half);
+      this.addQuad(out,a,b,c,d,waterColor);
+    }
+    for(const tile of tiles){
+      const center=this.hexCenter(tile.x,tile.y),surface=this.surfaceField.sample(center.x,center.z);
+      if(tile.terrain==='river'||tile.watercourse===true){
+        const radius=this.radius*0.235,y=surface.height+0.04,ring=[];
+        for(let i=0;i<10;i++){const angle=i/10*TAU;ring.push([center.x+Math.cos(angle)*radius,y,center.z+Math.sin(angle)*radius]);}
+        for(let i=0;i<ring.length;i++)this.addTriangle(out,[center.x,y,center.z],ring[(i+1)%ring.length],ring[i],waterColor);
+      }
+      if(tile.terrain==='lake'){
+        const y=surface.height+0.04,ring=[];
+        for(let i=0;i<14;i++){const angle=i/14*TAU,warp=0.94+stableNoise(tile.x*7+i,tile.y*11+i,63)*0.10;ring.push([center.x+Math.cos(angle)*this.radius*0.83*warp,y,center.z+Math.sin(angle)*this.radius*0.70*warp]);}
+        for(let i=0;i<ring.length;i++)this.addTriangle(out,[center.x,y,center.z],ring[(i+1)%ring.length],ring[i],[0.085,0.31,0.45]);
+      }
+    }
+    for(const tile of tiles.filter(item=>item.watercourse===true)){
+      const center=this.hexCenter(tile.x,tile.y),linked=this.riverSegments.filter(segment=>(segment.from.x===tile.x&&segment.from.y===tile.y)||(segment.to.x===tile.x&&segment.to.y===tile.y));
+      if(!linked.length)continue;
+      const otherPoint=segment=>segment.from.x===tile.x&&segment.from.y===tile.y?segment.end:segment.start;
+      const first=otherPoint(linked[0]),last=linked.length>1?otherPoint(linked[1]):first;
+      let dx=last.x-first.x,dz=last.z-first.z,length=Math.hypot(dx,dz)||1;dx/=length;dz/=length;
+      const px=-dz,pz=dx,deckY=this.surfaceField.sample(center.x,center.z).height+0.16,span=this.radius*0.52,depth=this.radius*0.14;
+      for(let row=-1;row<=1;row++){
+        const offset=row*depth*0.58,along=dx*offset,across=dz*offset;
+        const p1=[center.x+along+px*span,deckY,center.z+across+pz*span],p2=[center.x+along-px*span,deckY,center.z+across-pz*span];
+        const shade=row===0?[0.43,0.30,0.19]:[0.35,0.24,0.15];
+        this.addQuad(out,p1,p2,[p2[0]+dx*depth*0.42,p2[1],p2[2]+dz*depth*0.42],[p1[0]+dx*depth*0.42,p1[1],p1[2]+dz*depth*0.42],shade);
+      }
+    }
+  }
   buildGeometry(){
-    const out=[];this.projected=[];const{width,height,tiles}=this.state.map;
+    const out=[];this.projected=[];const{width,tiles}=this.state.map;
     this.tileByCoord=new Map(tiles.map(tile=>[tile.x+','+tile.y,tile]));
-    const samples=new Map();
-    for(const tile of tiles){const c=this.hexCenter(tile.x,tile.y),e=getTileElevation(tile);for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius,key=terrainVertexKey(vx,vz);if(!samples.has(key))samples.set(key,[]);samples.get(key).push(e);}}
-    this.cornerHeightMap=new Map();for(const [key,values] of samples)this.cornerHeightMap.set(key,values.reduce((sum,value)=>sum+value,0)/values.length);
-    for(const tile of tiles){const c=this.hexCenter(tile.x,tile.y),corners=[];for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius;corners.push(this.cornerHeightMap.get(terrainVertexKey(vx,vz))??getTileElevation(tile));}const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation,corners);}
+    this.surfaceField=createTerrainField(tiles,this.radius,(x,y)=>this.hexCenter(x,y),palette);
+    this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.cornerHeightMap=new Map();
+    for(const tile of tiles){
+      const center=this.hexCenter(tile.x,tile.y),centerSample=this.surfaceField.sample(center.x,center.z);
+      this.surfaceCenterHeightMap.set(tile.y*width+tile.x,centerSample.height);
+      for(let i=0;i<6;i++){
+        const angle=i*Math.PI/3,vx=center.x+Math.cos(angle)*this.radius,vz=center.z+Math.sin(angle)*this.radius;
+        this.cornerHeightMap.set(terrainVertexKey(vx,vz),this.surfaceField.sample(vx,vz).height);
+      }
+    }
+    for(const tile of tiles){
+      const center=this.hexCenter(tile.x,tile.y),corners=[];
+      for(let i=0;i<6;i++){const angle=i*Math.PI/3,vx=center.x+Math.cos(angle)*this.radius,vz=center.z+Math.sin(angle)*this.radius;corners.push(this.cornerHeightMap.get(terrainVertexKey(vx,vz))??this.surfaceField.sample(vx,vz).height);}
+      const variation=((tile.x*31+tile.y*17)%11)/10;this.addHex(out,tile,variation,corners);
+    }
+    this.riverSegments=buildRiverSegments(tiles,getHexNeighbors,(x,y)=>this.hexCenter(x,y));
+    this.hasWater=tiles.some(tile=>tile.terrain==='river'||tile.terrain==='lake'||tile.watercourse===true);
+    this.addWaterNetwork(out);
     for(const unit of this.state.units)this.addUnit(out,unit);
     const data=new Float32Array(out);const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);this.vertexCount=out.length/9;
   }
@@ -295,7 +343,7 @@ export class HexBattlefield {
     const ctx=this.ctx,w=this.overlay.clientWidth,h=this.overlay.clientHeight;if(!ctx)return;ctx.clearRect(0,0,w,h);this.projected=[];
     const reachable=new Set((this.reachable||[]).map(p=>`${p.x},${p.y}`)),targets=new Set((this.targets||[]).map(u=>`${u.x},${u.y}`)),selected=this.selection;
     for(const tile of this.state.map.tiles){
-      const c=this.hexCenter(tile.x,tile.y),e=getTileElevation(tile),poly=[];for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius,corner=this.cornerHeightMap?.get(terrainVertexKey(vx,vz))??e;poly.push(this.project(c.x+Math.cos(a)*this.radius*.92,corner+.06,c.z+Math.sin(a)*this.radius*.92));}
+      const c=this.hexCenter(tile.x,tile.y),e=this.surfaceCenterHeightMap.get(tile.y*this.state.map.width+tile.x)??getTileElevation(tile),poly=[];for(let i=0;i<6;i++){const a=i*Math.PI/3,vx=c.x+Math.cos(a)*this.radius,vz=c.z+Math.sin(a)*this.radius,corner=this.cornerHeightMap?.get(terrainVertexKey(vx,vz))??e;poly.push(this.project(c.x+Math.cos(a)*this.radius*.92,corner+.06,c.z+Math.sin(a)*this.radius*.92));}
       const key=`${tile.x},${tile.y}`,isMove=reachable.has(key),isTarget=targets.has(key),isSelected=selected&&selected.x===tile.x&&selected.y===tile.y;
       if(isMove||isTarget||isSelected){ctx.beginPath();poly.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=isSelected?'rgba(246,220,126,.23)':isTarget?(this.targetMode==='heal'?'rgba(50,235,130,.22)':'rgba(255,66,50,.24)'):'rgba(34,161,255,.25)';ctx.fill();ctx.lineWidth=isSelected?3:2.5;ctx.strokeStyle=isSelected?'#ffe89a':isTarget?(this.targetMode==='heal'?'#63ff9c':'#ff6657'):'#4bbaff';ctx.shadowColor=ctx.strokeStyle;ctx.shadowBlur=9;ctx.stroke();ctx.shadowBlur=0;}
       if(tile.objective){const p=this.project(c.x,e+.10,c.z);ctx.fillStyle='#ffe0a2';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText('✦',p.x,p.y+4);}
@@ -316,7 +364,7 @@ export class HexBattlefield {
     if(this.specialPulse){
       const pulse=this.specialPulse,unit=this.state.units.find(u=>u.id===pulse.unitId),elapsed=performance.now()-(pulse.start||performance.now());
       if(unit){
-        const c=this.hexCenter(unit.x,unit.y),e=getTileElevation(this.state.map.tiles[unit.y*this.state.map.width+unit.x]),p=this.project(c.x,e+.12,c.z),progress=clamp(elapsed/1450,0,1),r=18+progress*68;
+        const c=this.hexCenter(unit.x,unit.y),e=this.surfaceCenterHeightMap.get(unit.y*this.state.map.width+unit.x)??getTileElevation(this.state.map.tiles[unit.y*this.state.map.width+unit.x]),p=this.project(c.x,e+.12,c.z),progress=clamp(elapsed/1450,0,1),r=18+progress*68;
         const color=pulse.kind==='heal-special'?'#65ff9a':pulse.classSkill==='fire-arrows'?'#ff8b38':'#ffe28b';ctx.save();ctx.globalAlpha=1-progress*.7;ctx.strokeStyle=color;ctx.lineWidth=4;ctx.shadowColor=color;ctx.shadowBlur=22;ctx.beginPath();ctx.arc(p.x,p.y,r,0,TAU);ctx.stroke();ctx.lineWidth=2;ctx.strokeStyle=pulse.kind==='heal-special'?'#e1ffe8':'#fff4c5';
         for(let i=0;i<12;i++){const a=i/12*TAU+elapsed*.002,inner=12+progress*12,outer=inner+10+Math.sin(elapsed*.01+i)*5;ctx.beginPath();ctx.moveTo(p.x+Math.cos(a)*inner,p.y+Math.sin(a)*inner);ctx.lineTo(p.x+Math.cos(a)*outer,p.y+Math.sin(a)*outer);ctx.stroke();}
         if(pulse.targetId){const target=this.state.units.find(u=>u.id===pulse.targetId);if(target){const tc=this.hexCenter(target.x,target.y),te=getTileElevation(this.state.map.tiles[target.y*this.state.map.width+target.x]),tp=this.project(tc.x,te+.1,tc.z);ctx.strokeStyle='#ff614d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(tp.x,tp.y,18+progress*22,0,TAU);ctx.stroke();ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(tp.x,tp.y);ctx.stroke();}}
@@ -334,7 +382,7 @@ export class HexBattlefield {
   geometryKey(){
     if(!this.state)return '';
     const units=this.state.units.map(u=>`${u.id}:${u.type}:${u.owner}:${u.x},${u.y}:${u.hp}:${u.troopCount}:${u.generalId||''}:${u.rage||0}:${(u.moraleUp||[]).length}:${(u.moraleDown||[]).length}:${u.confusion?1:0}`).join('|');
-    const terrain=this.state.map.tiles.map(t=>t.terrain+':'+getTileElevation(t).toFixed(3)).join(',');
+    const terrain=this.state.map.tiles.map(t=>t.terrain+':'+getTileElevation(t).toFixed(3)+':'+(t.watercourse?1:0)).join(',');
     const moveStep=this.movePulse?Math.floor((performance.now()-this.movePulse.start)/35):0;
     const specialStep=this.specialPulse?Math.floor((performance.now()-this.specialPulse.start)/140):0;
     return `${this.state.map.width}x${this.state.map.height}|${terrain}|${units}|${moveStep}|${specialStep}|${Object.keys(this.models).length}`;
@@ -342,7 +390,16 @@ export class HexBattlefield {
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
     const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);const stride=9*4;
     gl.enableVertexAttribArray(l.pos);gl.vertexAttribPointer(l.pos,3,gl.FLOAT,false,stride,0);gl.enableVertexAttribArray(l.color);gl.vertexAttribPointer(l.color,3,gl.FLOAT,false,stride,12);gl.enableVertexAttribArray(l.normal);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,stride,24);
-    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);if(this.vertexCount)gl.drawArrays(gl.TRIANGLES,0,this.vertexCount);this.drawOverlay();
+    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);if(this.vertexCount)gl.drawArrays(gl.TRIANGLES,0,this.vertexCount);this.drawOverlay();this.ensureWaterAnimation();
+  }
+  ensureWaterAnimation(){
+    if(!this.hasWater||this.disposed||this.waterAnimationFrame!==null)return;
+    const tick=timestamp=>{
+      if(this.disposed||!this.hasWater){this.waterAnimationFrame=null;return;}
+      if(timestamp-this.waterAnimationLastFrame>=50){this.waterAnimationLastFrame=timestamp;this.render();}
+      this.waterAnimationFrame=requestAnimationFrame(tick);
+    };
+    this.waterAnimationFrame=requestAnimationFrame(tick);
   }
   animateMove(unitId,from,to){
     if(!from||!to)return;this.movePulse={unitId,from,to,start:performance.now(),duration:380};const start=performance.now();const tick=()=>{if(!this.movePulse)return;this.render();if(performance.now()-start>390){this.movePulse=null;this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
@@ -350,5 +407,5 @@ export class HexBattlefield {
   animateSpecial(unitId,kind='special',details={}){
     this.specialPulse={unitId,kind,start:performance.now(),targetId:details.targetId,generalId:details.generalId,classSkill:details.classSkill};const start=performance.now();const tick=()=>{if(!this.specialPulse)return;this.render();if(performance.now()-start>1600){this.specialPulse=null;this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
   }
-  dispose(){this.resizeObserver?.disconnect();this.gl?.deleteBuffer(this.buffer);this.gl?.deleteProgram(this.program);this.overlay.removeEventListener('pointerdown',()=>{});this.host.replaceChildren();}
+  dispose(){this.disposed=true;if(this.waterAnimationFrame!==null)cancelAnimationFrame(this.waterAnimationFrame);this.waterAnimationFrame=null;this.resizeObserver?.disconnect();this.gl?.deleteBuffer(this.buffer);this.gl?.deleteProgram(this.program);this.overlay.removeEventListener('pointerdown',()=>{});this.host.replaceChildren();}
 }
