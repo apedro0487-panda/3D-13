@@ -61,8 +61,12 @@ assert.ok(rendererSource.includes("vertexAttribPointer(l.water,1,gl.FLOAT,false,
 assert.ok(rendererSource.includes("edges.reduce((best,next)=>next.distance<best.distance?next:best,edges[0])"),'coast details must face the nearest map edge');
 
 const mipmaps=createTerrainMaterialMipmaps(32);
-assert.deepEqual(mipmaps.map(level=>level.tileSize),[32,16,8,4,2,1],'PBR maps must include a complete mip chain');
+assert.deepEqual(mipmaps.map(level=>level.width),[64,32,16,8,4,2,1],'PBR maps must include a complete mip chain down to 1x1');
+assert.deepEqual(mipmaps.map(level=>level.tileSize),[32,16,8,4,2,1,0]);
 for(const level of mipmaps){
+  assert.equal(level.height,level.width);
+  assert.equal(level.albedo.length,level.width*level.height*4);
+  if(level.tileSize===0)continue;
   assert.equal(level.width,level.tileSize*2);
   assert.equal(level.height,level.tileSize*2);
   for(let materialIndex=0;materialIndex<4;materialIndex++){

@@ -92,7 +92,22 @@ export function createTerrainMaterialAtlases(tileSize=TERRAIN_MATERIAL_ATLAS_TIL
 }
 
 function downsampleAtlas(source){
-  if(source.tileSize<=1)return null;
+  if(source.width<=1)return null;
+  if(source.tileSize===1){
+    const fields={albedo:new Uint8Array(4),normal:new Uint8Array(4),properties:new Uint8Array(4)};
+    for(const [name,target] of Object.entries(fields)){
+      const data=source[name],positions=[0,4,8,12];
+      if(name==='normal'){
+        let nx=0,ny=0,nz=0;
+        for(const pos of positions){nx+=data[pos]/127.5-1;ny+=data[pos+1]/127.5-1;nz+=data[pos+2]/127.5-1;}
+        const length=Math.hypot(nx,ny,nz)||1;
+        writePixel(target,0,(nx/length)*0.5+0.5,(ny/length)*0.5+0.5,(nz/length)*0.5+0.5);
+      }else{
+        for(let channel=0;channel<4;channel++)target[channel]=Math.round((data[positions[0]+channel]+data[positions[1]+channel]+data[positions[2]+channel]+data[positions[3]+channel])/4);
+      }
+    }
+    return {width:1,height:1,tileSize:0,...fields};
+  }
   const tileSize=source.tileSize/2,width=tileSize*2,pixelCount=width*width;
   const albedo=new Uint8Array(pixelCount*4),normal=new Uint8Array(pixelCount*4),properties=new Uint8Array(pixelCount*4);
   const targets={albedo,normal,properties};
@@ -140,7 +155,7 @@ function downsampleAtlas(source){
 
 export function createTerrainMaterialMipmaps(tileSize=TERRAIN_MATERIAL_ATLAS_TILE_SIZE){
   const levels=[createTerrainMaterialAtlases(tileSize)];
-  while(levels[levels.length-1].tileSize>1){
+  while(levels[levels.length-1].width>1){
     const next=downsampleAtlas(levels[levels.length-1]);
     if(!next)break;
     levels.push(next);
