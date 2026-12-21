@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createInitialState,getHexNeighbors,TERRAIN } from '../shared/rules.js';
 import { createTerrainField,buildRiverSegments,TERRAIN_BIOMES } from '../shared/terrain-surface.js';
+import { createTerrainMaterialAtlases,TERRAIN_MATERIAL_NAMES } from '../shared/terrain-materials.js';
 
 const radius=1.36;
 const centerAt=(x,y)=>({x:radius*1.5*x,z:Math.sqrt(3)*radius*(y+0.5*(Math.round(x)&1))});
@@ -56,4 +57,27 @@ assert.ok(rendererSource.includes('const stride=13*4;'),'GPU vertex stride must 
 assert.ok(rendererSource.includes("vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36)"),'biome attribute offset must match vertex layout');
 assert.ok(rendererSource.includes("vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,48)"),'water flag offset must match vertex layout');
 assert.ok(rendererSource.includes("edges.reduce((best,next)=>next.distance<best.distance?next:best,edges[0])"),'coast details must face the nearest map edge');
-console.log('Continuous terrain surface / connected river / biome shader / coastline tests: PASS');
+const atlas=createTerrainMaterialAtlases(32);
+assert.equal(atlas.width,64);
+assert.equal(atlas.height,64);
+assert.equal(atlas.albedo.length,64*64*4);
+assert.equal(atlas.normal.length,64*64*4);
+assert.equal(atlas.properties.length,64*64*4);
+assert.equal(TERRAIN_MATERIAL_NAMES.length,4);
+const tileSize=32,atlasWidth=64;
+const materialCenters=TERRAIN_MATERIAL_NAMES.map((name,index)=>{
+  const x=(index%2)*tileSize+tileSize/2,y=Math.floor(index/2)*tileSize+tileSize/2;
+  const pixel=(y*atlasWidth+x)*4;
+  return {name,albedo:[...atlas.albedo.slice(pixel,pixel+3)],normal:[...atlas.normal.slice(pixel,pixel+3)],properties:[...atlas.properties.slice(pixel,pixel+3)]};
+});
+assert.equal(new Set(materialCenters.map(item=>item.albedo.join(','))).size,4,'each terrain material needs a distinct albedo pattern');
+for(const material of materialCenters){
+  const normal=material.normal.map(value=>value/127.5-1),normalLength=Math.hypot(...normal);
+  assert.ok(normalLength>0.85&&normalLength<1.15,'normal map vectors must be normalized');
+  assert.ok(material.properties[0]>80&&material.properties[0]<255,'roughness must be within a physical display range');
+  assert.ok(material.properties[1]>120&&material.properties[1]<=255,'ambient occlusion must be stored in the packed material map');
+}
+assert.ok(rendererSource.includes("createTerrainMaterialAtlases(128)"),'renderer must upload the generated PBR maps');
+assert.ok(rendererSource.includes("gl.uniform1i(l.normalAtlas,1)"),'normal atlas sampler must be bound');
+assert.ok(rendererSource.includes("gl.uniform1i(l.materialAtlas,2)"),'roughness/AO atlas sampler must be bound');
+console.log('Continuous terrain / river / biome / tileable PBR atlas tests: PASS');

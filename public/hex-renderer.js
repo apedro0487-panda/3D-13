@@ -1,6 +1,7 @@
 import { TERRAIN, UNIT_TYPES, getHexNeighbors } from '/shared/rules.js';
 import { parseGlb } from '/shared/glb-parser.js';
 import { createTerrainField, buildRiverSegments } from '/shared/terrain-surface.js';
+import { createTerrainMaterialAtlases } from '/shared/terrain-materials.js';
 
 const MODELS='/assets/models/';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -44,7 +45,11 @@ varying float vWater;
 uniform vec3 uLight;
 uniform vec3 uFogColor;
 uniform float uTime;
+uniform sampler2D uAlbedoAtlas;
+uniform sampler2D uNormalAtlas;
+uniform sampler2D uMaterialAtlas;
 
+const float PI=3.14159265359;
 float hash12(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise2(vec2 p){
   vec2 i=floor(p),f=fract(p);
@@ -53,52 +58,105 @@ float noise2(vec2 p){
   float c=hash12(i+vec2(0.0,1.0)),d=hash12(i+vec2(1.0,1.0));
   return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
 }
-float fbm2(vec2 p){
-  return (noise2(p)*0.5+noise2(p*2.02+vec2(17.0,9.2))*0.25+noise2(p*4.03+vec2(31.0,27.0))*0.125)/0.875;
+vec2 atlasUV(vec2 world,float scale,vec2 origin){
+  return origin+(vec2(0.5)+fract(world*scale)*127.0)/256.0;
 }
 void main(){
   vec2 world=vWorld.xz;
-  vec2 warp=vec2(fbm2(world*0.18+vec2(13.1,4.7)),fbm2(world*0.18+vec2(41.7,22.3)));
-  vec2 p=world+warp*1.55;
-  float macro=fbm2(p*0.22);
-  float patch=fbm2(p*1.35);
-  float soilDetail=fbm2(p*7.8);
-  float grain=noise2(p*34.0);
-  float sandLines=0.5+0.5*sin(p.x*7.0+p.y*1.5+macro*7.0+(noise2(p*2.0)-0.5)*2.0);
-
-  vec3 surfaceNormal=normalize(vNormal);
-  float slope=1.0-clamp(surfaceNormal.y,0.0,1.0);
   float vegetation=clamp(vBiome.r,0.0,1.0);
-  float rockMask=clamp(vBiome.g+slope*1.35+max(vWorld.y-0.85,0.0)*0.10-vegetation*0.12,0.0,1.0);
-  float sandMask=clamp(vBiome.b,0.0,1.0);
-  float grassPatch=vegetation*smoothstep(0.29,0.73,patch+macro*0.25)*(1.0-smoothstep(0.18,0.88,slope));
-  float scree=smoothstep(0.20,0.72,slope+vBiome.g*0.48);
-  vec3 soilColor=mix(vec3(0.15,0.115,0.075),vec3(0.34,0.245,0.145),soilDetail);
-  vec3 grassColor=mix(vec3(0.105,0.17,0.075),vec3(0.32,0.39,0.19),patch);
-  grassColor+=vec3(0.035,0.045,0.018)*smoothstep(0.74,0.96,grain);
-  vec3 sandColor=mix(vec3(0.48,0.37,0.23),vec3(0.78,0.67,0.45),sandLines);
-  vec3 limestoneColor=mix(vec3(0.30,0.30,0.27),vec3(0.67,0.64,0.56),soilDetail);
-  float rockStrata=0.5+0.5*sin(p.x*11.0+p.y*5.2+macro*8.0+(noise2(p*3.1)-0.5)*3.0);
-  limestoneColor=mix(limestoneColor,vec3(0.72,0.69,0.61),smoothstep(0.66,0.91,rockStrata)*0.28);
-  vec3 landColor=mix(vColor,soilColor,0.24);
-  landColor=mix(landColor,grassColor,grassPatch*0.68);
-  landColor=mix(landColor,sandColor,sandMask*0.76);
-  landColor=mix(landColor,limestoneColor,clamp(rockMask*0.78+scree*0.22,0.0,1.0));
-  float groundVariation=0.93+macro*0.13+(grain-0.5)*0.075;
-  landColor*=groundVariation;
+  float rock=clamp(vBiome.g+(1.0-clamp(vNormal.y,0.0,1.0))*0.72,0.0,1.0);
+  float sand=clamp(vBiome.b,0.0,1.0);
+  float soil=clamp(1.0-max(vegetation,max(rock,sand)),0.04,1.0);
+  float weightSum=max(soil+vegetation+rock+sand,0.001);
+  soil/=weightSum;vegetation/=weightSum;rock/=weightSum;sand/=weightSum;
+
+  vec2 uvSoil=atlasUV(world,2.7,vec2(0.0,0.0));
+  vec2 uvGrass=atlasUV(world,3.8,vec2(0.5,0.0));
+  vec2 uvRock=atlasUV(world,2.2,vec2(0.0,0.5));
+  vec2 uvSand=atlasUV(world,4.1,vec2(0.5,0.5));
+  vec3 albedo=
+    texture2D(uAlbedoAtlas,uvSoil).rgb*soil+
+    texture2D(uAlbedoAtlas,uvGrass).rgb*vegetation+
+    texture2D(uAlbedoAtlas,uvRock).rgb*rock+
+    texture2D(uAlbedoAtlas,uvSand).rgb*sand;
+  vec3 tangentNormal=
+    (texture2D(uNormalAtlas,uvSoil).rgb*2.0-1.0)*soil+
+    (texture2D(uNormalAtlas,uvGrass).rgb*2.0-1.0)*vegetation+
+    (texture2D(uNormalAtlas,uvRock).rgb*2.0-1.0)*rock+
+    (texture2D(uNormalAtlas,uvSand).rgb*2.0-1.0)*sand;
+  vec3 packed=
+    texture2D(uMaterialAtlas,uvSoil).rgb*soil+
+    texture2D(uMaterialAtlas,uvGrass).rgb*vegetation+
+    texture2D(uMaterialAtlas,uvRock).rgb*rock+
+    texture2D(uMaterialAtlas,uvSand).rgb*sand;
+
+  vec3 geometricNormal=normalize(vNormal);
+  vec3 mappedNormal=normalize(vec3(tangentNormal.x*0.52,max(tangentNormal.y,0.18),tangentNormal.z*0.52));
+  vec3 N=normalize(mix(geometricNormal,mappedNormal,0.58));
+  float roughness=clamp(packed.r,0.42,0.98);
+  float ao=clamp(packed.g,0.55,1.0);
+  float metallic=clamp(packed.b,0.0,0.08);
+
+  float broad=noise2(world*0.32);
+  float grain=noise2(world*25.0);
+  albedo*=0.94+broad*0.10+(grain-0.5)*0.055;
 
   float flow=0.5+0.5*sin((vWorld.x+vWorld.z*0.65)*3.1-uTime*2.7);
-  float shimmer=fbm2(vWorld.xz*1.45+vec2(uTime*0.09,-uTime*0.06));
+  float shimmer=noise2(world*1.45+vec2(uTime*0.09,-uTime*0.06));
   float highlight=smoothstep(0.72,0.96,flow*0.55+shimmer*0.45);
   vec3 waterColor=vColor*(0.91+shimmer*0.14)+vec3(0.18,0.22,0.20)*highlight*0.20;
-  vec3 surface=mix(landColor,waterColor,vWater);
-  float diffuse=max(dot(normalize(vNormal),normalize(uLight)),0.0);
-  float light=0.56+0.48*diffuse;
-  vec3 color=surface*light;
+  albedo=mix(albedo,waterColor,vWater);
+  roughness=mix(roughness,0.23,vWater);
+  ao=mix(ao,1.0,vWater);
+  N=normalize(mix(N,geometricNormal,vWater));
+
+  vec3 L=normalize(uLight);
+  vec3 V=normalize(vec3(0.0,0.72,0.86));
+  vec3 H=normalize(L+V);
+  float NdotL=max(dot(N,L),0.0);
+  float NdotV=max(dot(N,V),0.001);
+  float NdotH=max(dot(N,H),0.0);
+  float VdotH=max(dot(V,H),0.0);
+  float alpha=roughness*roughness;
+  float alpha2=alpha*alpha;
+  float denom=NdotH*NdotH*(alpha2-1.0)+1.0;
+  float distribution=alpha2/max(PI*denom*denom,0.001);
+  float k=(roughness+1.0)*(roughness+1.0)*0.125;
+  float geometryV=NdotV/(NdotV*(1.0-k)+k);
+  float geometryL=NdotL/(NdotL*(1.0-k)+k);
+  float fresnel=0.04+0.96*pow(1.0-VdotH,5.0);
+  float specular=distribution*geometryV*geometryL*fresnel/max(4.0*NdotV*max(NdotL,0.001),0.001);
+  vec3 diffuse=albedo*(1.0-metallic)/PI;
+  vec3 ambient=albedo*(0.20+0.27*ao);
+  vec3 color=ambient+(diffuse+vec3(specular))*NdotL*1.65;
   color=mix(color,uFogColor,vFog);
   gl_FragColor=vec4(color,1.0);
 }`;
   const p=gl.createProgram();gl.attachShader(p,compile(gl,gl.VERTEX_SHADER,vs));gl.attachShader(p,compile(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;
+}
+
+function uploadMaterialTexture(gl,atlas){
+  const texture=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,atlas.width,atlas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas.data);
+  return texture;
+}
+function createTerrainMaterialTextures(gl){
+  const atlases=createTerrainMaterialAtlases(128);
+  const previousAlignment=gl.getParameter(gl.UNPACK_ALIGNMENT);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  const textures={
+    albedo:uploadMaterialTexture(gl,{width:atlases.width,height:atlases.height,data:atlases.albedo}),
+    normal:uploadMaterialTexture(gl,{width:atlases.width,height:atlases.height,data:atlases.normal}),
+    properties:uploadMaterialTexture(gl,{width:atlases.width,height:atlases.height,data:atlases.properties})
+  };
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,previousAlignment);
+  gl.bindTexture(gl.TEXTURE_2D,null);
+  return textures;
 }
 
 const palette={
@@ -115,8 +173,8 @@ export class HexBattlefield {
     this.ctx=this.overlay.getContext('2d');
     this.gl=this.glCanvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'})||this.glCanvas.getContext('experimental-webgl');
     if(!this.gl)throw new Error('이 PC에서 WebGL을 사용할 수 없습니다.');
-    this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),biome:this.gl.getAttribLocation(this.program,'aBiome'),water:this.gl.getAttribLocation(this.program,'aWater'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime')};
-    this.buffer=this.gl.createBuffer();this.unitBuffer=this.gl.createBuffer();this.terrainVertexCount=0;this.unitVertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceSignature='';this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
+    this.program=createProgram(this.gl);this.locations={pos:this.gl.getAttribLocation(this.program,'aPosition'),color:this.gl.getAttribLocation(this.program,'aColor'),normal:this.gl.getAttribLocation(this.program,'aNormal'),biome:this.gl.getAttribLocation(this.program,'aBiome'),water:this.gl.getAttribLocation(this.program,'aWater'),vp:this.gl.getUniformLocation(this.program,'uViewProjection'),light:this.gl.getUniformLocation(this.program,'uLight'),fog:this.gl.getUniformLocation(this.program,'uFogColor'),time:this.gl.getUniformLocation(this.program,'uTime'),albedoAtlas:this.gl.getUniformLocation(this.program,'uAlbedoAtlas'),normalAtlas:this.gl.getUniformLocation(this.program,'uNormalAtlas'),materialAtlas:this.gl.getUniformLocation(this.program,'uMaterialAtlas')};
+    this.materialTextures=createTerrainMaterialTextures(this.gl);this.buffer=this.gl.createBuffer();this.unitBuffer=this.gl.createBuffer();this.terrainVertexCount=0;this.unitVertexCount=0;this.matrix=mat4Identity();this.projected=[];this.lastData='';this.surfaceField=null;this.surfaceSignature='';this.surfaceVertexCache=new Map();this.surfaceCenterHeightMap=new Map();this.riverSegments=[];this.hasWater=false;this.waterAnimationFrame=null;this.waterAnimationEpoch=performance.now();this.waterAnimationLastFrame=0;this.disposed=false;this.resizeObserver=new ResizeObserver(()=>this.resize());this.resizeObserver.observe(host);this.bindControls();this.resize();
   }
   async loadAssets(){
     const names=['Roman_Legionary.glb','Greek_Hoplite.glb','Greek_Commander.glb','Roman_Centurion.glb','Roman_Standard_Bearer.glb','Greek_Archer.glb','Roman_Archer.glb','Roman_Catapult.glb','Roman_Ballista.glb','Greek_Temple.glb','Roman_Fort_Gate.glb','Army_Tent.glb','Tree_and_Rocks.glb','Battering_Ram.glb','Siege_Tower.glb'];
@@ -483,7 +541,7 @@ export class HexBattlefield {
   render(){if(!this.state||!this.gl)return;this.configureCamera();if(!this.assetsReady||Object.keys(this.models).length===0){/* Geometry still shows while GLB models load. */}
     const signature=this.geometryKey();if(signature!==this.geometrySignature){this.buildGeometry();this.geometrySignature=signature;}const gl=this.gl,l=this.locations;gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.12,.16,.16,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);const stride=13*4;
     gl.enableVertexAttribArray(l.pos);gl.enableVertexAttribArray(l.color);gl.enableVertexAttribArray(l.normal);gl.enableVertexAttribArray(l.biome);gl.enableVertexAttribArray(l.water);
-    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);
+    gl.uniformMatrix4fv(l.vp,false,new Float32Array(this.matrix));gl.uniform3f(l.light,-.35,.9,.42);gl.uniform3f(l.fog,.12,.16,.16);gl.uniform1f(l.time,(performance.now()-this.waterAnimationEpoch)/1000);\n    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.albedo);gl.uniform1i(l.albedoAtlas,0);\n    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.normal);gl.uniform1i(l.normalAtlas,1);\n    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.materialTextures.properties);gl.uniform1i(l.materialAtlas,2);
     const drawBuffer=(buffer,count)=>{if(!count)return;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(l.pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(l.color,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(l.normal,3,gl.FLOAT,false,stride,24);gl.vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36);gl.vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,48);gl.drawArrays(gl.TRIANGLES,0,count);};
     drawBuffer(this.buffer,this.terrainVertexCount);drawBuffer(this.unitBuffer,this.unitVertexCount);this.drawOverlay();this.ensureWaterAnimation();
   }
@@ -502,5 +560,5 @@ export class HexBattlefield {
   animateSpecial(unitId,kind='special',details={}){
     this.specialPulse={unitId,kind,start:performance.now(),targetId:details.targetId,generalId:details.generalId,classSkill:details.classSkill};const start=performance.now();const tick=()=>{if(!this.specialPulse)return;this.render();if(performance.now()-start>1600){this.specialPulse=null;this.render();return;}requestAnimationFrame(tick);};requestAnimationFrame(tick);
   }
-  dispose(){this.disposed=true;if(this.waterAnimationFrame!==null)cancelAnimationFrame(this.waterAnimationFrame);this.waterAnimationFrame=null;this.resizeObserver?.disconnect();this.gl?.deleteBuffer(this.buffer);this.gl?.deleteBuffer(this.unitBuffer);this.gl?.deleteProgram(this.program);this.overlay.removeEventListener('pointerdown',()=>{});this.host.replaceChildren();}
+  dispose(){this.disposed=true;if(this.waterAnimationFrame!==null)cancelAnimationFrame(this.waterAnimationFrame);this.waterAnimationFrame=null;this.resizeObserver?.disconnect();this.gl?.deleteBuffer(this.buffer);this.gl?.deleteBuffer(this.unitBuffer);for(const texture of Object.values(this.materialTextures||{}))this.gl?.deleteTexture(texture);this.gl?.deleteProgram(this.program);this.overlay.removeEventListener('pointerdown',()=>{});this.host.replaceChildren();}
 }
