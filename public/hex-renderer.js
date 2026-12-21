@@ -37,6 +37,7 @@ function createProgram(gl){
   const fs=`precision mediump float;
 varying vec3 vColor;
 varying vec3 vNormal;
+varying vec3 vBiome;
 varying vec3 vWorld;
 varying float vFog;
 varying float vWater;
@@ -224,11 +225,18 @@ export class HexBattlefield {
       for(let i=0;i<3;i++){const ox=(i-1)*.35,oz=.40+stableNoise(x,y,90+i)*.12;this.addCone(out,c.x+ox,h,c.z+oz,.08,.14,[.36,.40,.20],5);}
     }
     if(terrain==='coast'){
-      const side=y===0?-1:y===this.state.map.height-1?1:(stableNoise(x,y,44)>.5?1:-1),shoreZ=c.z+side*.66;
-      this.addQuad(out,[c.x-.48,h+.028,shoreZ-side*.12],[c.x+.48,h+.028,shoreZ-side*.12],[c.x+.40,h+.03,shoreZ+side*.14],[c.x-.40,h+.03,shoreZ+side*.14],[.18,.39,.49],true);
-      this.addQuad(out,[c.x-.48,h+.036,shoreZ-side*.15],[c.x+.48,h+.036,shoreZ-side*.15],[c.x+.48,h+.036,shoreZ-side*.10],[c.x-.48,h+.036,shoreZ-side*.10],[.72,.75,.63]);
-      this.addQuad(out,[c.x-.56,h+.022,c.z-side*.34],[c.x+.56,h+.022,c.z-side*.34],[c.x+.48,h+.022,c.z-side*.18],[c.x-.48,h+.022,c.z-side*.18],[.70,.61,.42]);
-      for(let i=0;i<2;i++){const ox=(i?-.62:.62),oz=side*(.20+i*.12);this.addRock(out,c.x+ox,h,c.z+oz,.10,.12,.08,[.43,.44,.40],x*9+y*7+i);}
+      const width=this.state.map.width,height=this.state.map.height;
+      const edges=[{distance:x,dx:-1,dz:0},{distance:width-1-x,dx:1,dz:0},{distance:y,dx:0,dz:-1},{distance:height-1-y,dx:0,dz:1}];
+      const shore=edges.reduce((best,next)=>next.distance<best.distance?next:best,edges[0]);
+      const outX=shore.dx,outZ=shore.dz,tangentX=-outZ,tangentZ=outX;
+      const point=(along,outward,lift)=>[c.x+tangentX*along+outX*outward,h+lift,c.z+tangentZ*along+outZ*outward];
+      this.addQuad(out,point(-.48,.50,.028),point(.48,.50,.028),point(.40,.78,.030),point(-.40,.78,.030),[.18,.39,.49],true);
+      this.addQuad(out,point(-.48,.45,.036),point(.48,.45,.036),point(.48,.51,.036),point(-.48,.51,.036),[.72,.75,.63],true);
+      this.addQuad(out,point(-.56,.12,.022),point(.56,.12,.022),point(.48,.36,.022),point(-.48,.36,.022),[.70,.61,.42]);
+      for(let i=0;i<2;i++){
+        const along=i?-.62:.62,outward=.18+i*.12;
+        this.addRock(out,c.x+tangentX*along+outX*outward,h,c.z+tangentZ*along+outZ*outward,.10,.12,.08,[.43,.44,.40],x*9+y*7+i);
+      }
     }
     if(terrain==='desert'){
       this.addRock(out,c.x-.26,h,c.z-.10,.62,.34,.12+stableNoise(x,y,51)*.08,[.73,.60,.39],x*5+y*11);

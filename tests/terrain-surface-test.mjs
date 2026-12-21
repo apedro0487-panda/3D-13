@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createInitialState,getHexNeighbors,TERRAIN } from '../shared/rules.js';
 import { createTerrainField,buildRiverSegments,TERRAIN_BIOMES } from '../shared/terrain-surface.js';
 
@@ -45,4 +46,12 @@ const isolated=createTerrainField([
 assert.ok(isolated.sample(0,0).biome[0]>0.8,'isolated plain sample should preserve vegetation identity');
 assert.ok(isolated.sample(200,0).biome[1]>0.9,'isolated mountain sample should preserve rock identity');
 assert.ok(isolated.sample(400,0).biome[2]>0.9,'isolated coast sample should preserve sand identity');
-console.log('Continuous terrain surface / connected river / biome material tests: PASS');
+const rendererSource=await readFile(new URL('../public/hex-renderer.js',import.meta.url),'utf8');
+const fragmentShader=rendererSource.match(/const fs=`([\\s\\S]*?)`;/)?.[1]||'';
+assert.ok(rendererSource.includes('attribute vec3 aBiome'),'vertex shader must expose biome masks');
+assert.ok(fragmentShader.includes('varying vec3 vBiome;'),'fragment shader must receive biome masks');
+assert.ok(rendererSource.includes('const stride=13*4;'),'GPU vertex stride must match thirteen float attributes');
+assert.ok(rendererSource.includes("vertexAttribPointer(l.biome,3,gl.FLOAT,false,stride,36)"),'biome attribute offset must match vertex layout');
+assert.ok(rendererSource.includes("vertexAttribPointer(l.water,1,gl.FLOAT,false,stride,48)"),'water flag offset must match vertex layout');
+assert.ok(rendererSource.includes("edges.reduce((best,next)=>next.distance<best.distance?next:best,edges[0])"),'coast details must face the nearest map edge');
+console.log('Continuous terrain surface / connected river / biome shader / coastline tests: PASS');
