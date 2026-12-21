@@ -54,6 +54,9 @@ const isolated=createTerrainField([
 assert.ok(isolated.sample(0,0).biome[0]>0.8,'isolated plain sample should preserve vegetation identity');
 assert.ok(isolated.sample(200,0).biome[1]>0.9,'isolated mountain sample should preserve rock identity');
 assert.ok(isolated.sample(400,0).biome[2]>0.9,'isolated coast sample should preserve sand identity');
+const buildScript=await readFile(new URL('../BUILD_WINDOWS.bat',import.meta.url),'utf8');
+const installStep=buildScript.indexOf('call npm ci'),testStep=buildScript.indexOf('call npm test'),packageStep=buildScript.indexOf('call npm run dist:win');
+assert.ok(installStep>=0&&testStep>installStep&&packageStep>testStep,'Windows build script must clean-install, run tests, then package the game');
 const rendererSource=await readFile(new URL('../public/hex-renderer.js',import.meta.url),'utf8');
 const appSource=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
 const materialsSource=await readFile(new URL('../shared/terrain-materials.js',import.meta.url),'utf8');

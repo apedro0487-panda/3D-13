@@ -14,8 +14,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Installing desktop packaging dependencies...
-call npm install
+echo Clean installing locked desktop packaging dependencies...
+call npm ci
+if errorlevel 1 goto failed
+echo Running gameplay, renderer, terrain, and asset regression tests...
+call npm test
 if errorlevel 1 goto failed
 echo Building Windows installer and portable application...
 call npm run dist:win

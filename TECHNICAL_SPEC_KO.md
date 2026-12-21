@@ -26,7 +26,7 @@
 
 ## Windows 패키지 생성
 
-Windows 10/11 x64에서 Node.js 18 이상 설치 후 `BUILD_WINDOWS.bat` 실행. `electron`과 `electron-builder`를 설치하고 NSIS 설치본 및 포터블 EXE를 `release/`에 출력하도록 구성했습니다. 앱을 실행하는 사용자에게는 Node.js 설치가 필요하지 않도록 Electron 런타임을 포함하는 방식입니다.
+Windows 10/11 x64에서 Node.js 18 이상 설치 후 `BUILD_WINDOWS.bat` 실행. 스크립트는 `npm ci`로 잠금 파일 기준 설치 → `npm test`로 회귀 검사 → `npm run dist:win`으로 NSIS 설치본 및 포터블 EXE를 `release/`에 출력합니다. 앱을 실행하는 사용자에게는 Node.js 설치가 필요하지 않도록 Electron 런타임을 포함하는 방식입니다.
 
 ## 테스트
 
